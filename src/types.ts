@@ -1,38 +1,96 @@
-export type GameMode = 'blitz60' | 'sprint30';
+export type GameMode = 'gauntlet90' | 'blitz45';
 
-export type GamePhase = 'CALIBRATION' | 'OVERDRIVE' | 'CLUTCH';
+export type GamePhase = 'WAVE 1 · BREACH' | 'WAVE 2 · CROSSFIRE' | 'FINAL · OMEGA BOSS';
 
-export type TargetKind = 'pulse' | 'drone' | 'sync' | 'decoy' | 'core';
+export type StyleGrade = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
 
 export type SessionState = 'lobby' | 'countdown' | 'playing' | 'summary';
 
-export type RankTier = 'SKYLINE PRO' | 'APEX' | 'DIAMOND' | 'PLATINUM' | 'CONTENDER';
+export type RankTier = 'SKYLINE LEGEND' | 'APEX BLADE' | 'DIAMOND' | 'PLATINUM' | 'CONTENDER';
 
-export interface TargetEntity {
-  id: string;
-  kind: TargetKind;
-  /** Normalized arena coordinates [0..1] */
+export type EnemyKind = 'runner' | 'gunner' | 'sniper' | 'charger' | 'boss';
+
+export interface PlayerState {
   x: number;
   y: number;
-  /** Velocity in normalized units/sec */
   vx: number;
   vy: number;
-  /** Visual radius in normalized height units */
-  radius: number;
-  /** Created timestamp in ms (game clock) */
-  spawnedAt: number;
-  /** Lifetime duration in ms */
-  ttl: number;
-  /** Remaining hits required (3 for golden core, 1 for others) */
+  angle: number;
   hp: number;
   maxHp: number;
-  /** For sync duo targets: shared pair id */
-  pairId?: string;
-  /** Wave/phase metadata */
-  wobblePhase: number;
+  invulnMs: number;
+  slashCooldownMs: number;
+  slashActiveMs: number;
+  slashAngle: number;
+  dashCooldownMs: number;
+  dashActiveMs: number;
+  dashDirX: number;
+  dashDirY: number;
+  overdriveCharge: number; // 0..100
+  overdriveActiveMs: number;
+  parryHealCounter: number;
+  trail: Array<{ x: number; y: number; alpha: number; color: string }>;
 }
 
-export interface HitFeedback {
+export interface EnemyEntity {
+  id: string;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  fireTimerMs: number;
+  /** Sniper laser aiming or charger windup */
+  aimTimerMs: number;
+  aimAngle: number;
+  isAiming: boolean;
+  hitFlashMs: number;
+  bossPhase?: number;
+  bossPatternIdx?: number;
+}
+
+export interface ProjectileEntity {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  friendly: boolean;
+  parried: boolean;
+  piercing: boolean;
+  damage: number;
+  lifeMs: number;
+  maxLifeMs: number;
+  color: string;
+  hitIds: string[];
+}
+
+export interface SlashArcEffect {
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  createdAt: number;
+  duration: number;
+  color: string;
+  isParryBurst: boolean;
+}
+
+export interface ShockwaveRing {
+  x: number;
+  y: number;
+  maxRadius: number;
+  createdAt: number;
+  duration: number;
+  color: string;
+  lineWidth: number;
+}
+
+export interface FloatingCallout {
   id: string;
   x: number;
   y: number;
@@ -41,7 +99,7 @@ export interface HitFeedback {
   color: string;
   createdAt: number;
   duration: number;
-  isCrit: boolean;
+  scale: number;
 }
 
 export interface Particle {
@@ -56,25 +114,22 @@ export interface Particle {
 }
 
 export interface ScoutMetrics {
-  /** 0..100 normalized radar scores */
-  reactionScore: number;
-  precisionScore: number;
-  streakScore: number;
-  disciplineScore: number;
+  parryScore: number;
+  lethalityScore: number;
+  styleScore: number;
+  evasionScore: number;
   clutchScore: number;
-  /** Raw telemetry values */
-  avgReactionMs: number;
-  fastestReactionMs: number;
-  accuracyPct: number;
-  critRatePct: number;
-  maxStreak: number;
-  decoysHit: number;
-  decoysAvoided: number;
-  clutchPoints: number;
-  syncChainsCompleted: number;
-  coresShattered: number;
+  kills: number;
+  parries: number;
+  parryKills: number;
+  clutchDodges: number;
+  peakStyle: StyleGrade;
+  maxCombo: number;
+  damageTaken: number;
+  bossDefeated: boolean;
+  bossDamageDealt: number;
+  pentaKills: number;
   rank: RankTier;
-  /** Headline scout archetype */
   archetype: string;
 }
 
@@ -87,6 +142,7 @@ export interface MatchSummary {
   metrics: ScoutMetrics;
   isNewRecord: boolean;
   leaderboardRank: number;
+  survived: boolean;
 }
 
 export interface LeaderboardEntry {
@@ -94,9 +150,10 @@ export interface LeaderboardEntry {
   playerName: string;
   mode: GameMode;
   score: number;
-  avgReactionMs: number;
-  accuracyPct: number;
-  maxStreak: number;
+  kills: number;
+  parries: number;
+  peakStyle: StyleGrade;
+  bossDefeated: boolean;
   rank: RankTier;
   archetype: string;
   timestamp: number;
@@ -112,11 +169,16 @@ export interface LiveTelemetryPayload {
   timeRemainingMs: number;
   totalDurationMs: number;
   phase: GamePhase;
-  streak: number;
-  multiplier: number;
-  avgReactionMs: number;
-  accuracyPct: number;
-  recentHits: number[]; // rolling reaction ms for waveform
+  hp: number;
+  maxHp: number;
+  combo: number;
+  styleGrade: StyleGrade;
+  styleMultiplier: number;
+  kills: number;
+  parries: number;
+  overdriveCharge: number;
+  bossHpPct: number | null; // null if no boss active
+  recentIntensity: number[]; // rolling action pulse bars for stage TV
   lastEvent?: {
     text: string;
     tone: 'sky' | 'gold' | 'danger';

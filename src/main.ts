@@ -13,17 +13,16 @@ function boot(): void {
 
   const isStage = window.location.hash.toLowerCase().includes('stage');
   if (isStage) {
-    document.title = 'SKYLINE PULSE // LIVE STAGE MONITOR';
+    document.title = 'CLUTCH PARRY // LIVE BOOTH STAGE TV';
     new StageMonitorView(root, store, sync);
   } else {
     new PlayStationView(root, store, sync);
   }
 
-  // Register offline-first PWA Service Worker
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => {
-        // Ignore registration failure on non-HTTPS local preview if restricted
+        // Ignore if blocked in local preview
       });
     });
   }

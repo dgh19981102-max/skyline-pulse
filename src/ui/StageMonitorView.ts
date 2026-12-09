@@ -1,18 +1,14 @@
 import { BoothSync } from '../booth/BoothSync';
 import { LeaderboardStore } from '../booth/LeaderboardStore';
+import { getStyleColor } from '../engine/ScoringSystem';
 import type { GameMode, LiveTelemetryPayload, MatchSummary } from '../types';
 
-/**
- * Dedicated 2nd-Monitor Booth TV Display (#stage):
- * High-contrast, large-typography live leaderboard + real-time match telemetry
- * synchronized offline via BroadcastChannel + localStorage with zero Wi-Fi.
- */
 export class StageMonitorView {
   private root: HTMLElement;
   private store: LeaderboardStore;
   private sync: BoothSync;
 
-  private activeMode: GameMode = 'blitz60';
+  private activeMode: GameMode = 'gauntlet90';
   private telemetry: LiveTelemetryPayload | null = null;
   private celebration: MatchSummary | null = null;
   private celebrationTimer = 0;
@@ -36,24 +32,24 @@ export class StageMonitorView {
           <div class="stage-brand">
             <span class="brand-dot lg"></span>
             <div>
-              <h1>SKYLINE <span>PULSE</span> // LIVE BOOTH STAGE</h1>
-              <p>CLOUD9 × JETBRAINS EVENT ARENA · ZERO-WI-FI LOCAL DISPLAY</p>
+              <h1>CLUTCH <span>PARRY</span> // LIVE BOOTH STAGE TV</h1>
+              <p>1v50 CYBER ARENA · ZERO-WI-FI DUAL-SCREEN BROADCAST</p>
             </div>
           </div>
           <div class="stage-kpis" id="stage-kpis"></div>
           <div class="stage-right-ctrl">
             <span class="sync-badge" id="stage-sync-badge">
               <span class="sync-led"></span>
-              <span id="stage-sync-text">LISTENING LOCAL BUS</span>
+              <span id="stage-sync-text">LOCAL STANDALONE</span>
             </span>
-            <button class="btn btn-ghost" id="btn-stage-mode">MODE: 60S BLITZ</button>
+            <button class="btn btn-ghost" id="btn-stage-mode">MODE: 90S GAUNTLET</button>
           </div>
         </header>
 
         <main class="stage-grid">
           <section class="stage-board card-glass">
             <div class="stage-section-head">
-              <h2 id="stage-lb-title">🏆 LIVE BOOTH LEADERBOARD · 60S BLITZ</h2>
+              <h2 id="stage-lb-title">🏆 LIVE BOOTH LEADERBOARD · 90S GAUNTLET</h2>
               <span class="offline-chip">INSTANT LOCAL SYNC</span>
             </div>
             <div class="stage-lb-table" id="stage-lb-table"></div>
@@ -69,7 +65,7 @@ export class StageMonitorView {
 
   private wire(): void {
     this.root.querySelector('#btn-stage-mode')?.addEventListener('click', () => {
-      this.activeMode = this.activeMode === 'blitz60' ? 'sprint30' : 'blitz60';
+      this.activeMode = this.activeMode === 'gauntlet90' ? 'blitz45' : 'gauntlet90';
       this.renderLeaderboard();
     });
 
@@ -104,7 +100,6 @@ export class StageMonitorView {
       this.updateBadge();
     });
 
-    // Announce Stage Monitor presence immediately & periodically
     this.sync.send({ type: 'PING', payload: { from: 'stage', at: Date.now() } });
     window.setInterval(() => {
       this.sync.send({ type: 'PING', payload: { from: 'stage', at: Date.now() } });
@@ -130,20 +125,20 @@ export class StageMonitorView {
     const kpiEl = this.root.querySelector('#stage-kpis');
     if (!tableEl || !titleEl || !modeBtn || !kpiEl) return;
 
-    const label = this.activeMode === 'blitz60' ? '60S BLITZ' : '30S SPRINT';
+    const label = this.activeMode === 'gauntlet90' ? '90S GAUNTLET' : '45S BLITZ';
     titleEl.textContent = `🏆 LIVE BOOTH LEADERBOARD · ${label}`;
     modeBtn.textContent = `MODE: ${label}`;
 
     const hl = this.store.getBoothHighlights();
     kpiEl.innerHTML = `
       <div class="kpi-chip"><span>MATCHES TODAY</span><strong>${hl.totalMatchesToday}</strong></div>
-      <div class="kpi-chip"><span>FASTEST AVG</span><strong>${hl.fastestReactionMs ? `${hl.fastestReactionMs}ms` : '—'}</strong></div>
-      <div class="kpi-chip"><span>MAX STREAK</span><strong>${hl.maxStreak ? `${hl.maxStreak}x` : '—'}</strong></div>
+      <div class="kpi-chip"><span>TOP PARRIES</span><strong>${hl.mostParries}</strong></div>
+      <div class="kpi-chip"><span>BOSS SLAYS</span><strong>${hl.bossSlays}</strong></div>
     `;
 
     const entries = this.store.getEntriesByMode(this.activeMode).slice(0, 10);
     if (entries.length === 0) {
-      tableEl.innerHTML = `<div class="empty-lb lg">Waiting for first challenger on the booth station...</div>`;
+      tableEl.innerHTML = `<div class="empty-lb lg">Waiting for first blade challenger on the booth station...</div>`;
       return;
     }
 
@@ -153,12 +148,12 @@ export class StageMonitorView {
         <div class="stage-row ${i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : ''} ${this.celebration?.id === e.id ? 'just-scored' : ''}">
           <div class="st-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}</div>
           <div class="st-player">
-            <strong>${this.escapeHtml(e.playerName)}</strong>
+            <strong>${this.escapeHtml(e.playerName)} ${e.bossDefeated ? '⚔' : ''}</strong>
             <small>${e.rank} · ${e.archetype}</small>
           </div>
-          <div class="st-metric"><span>REACT</span><strong>${e.avgReactionMs > 0 ? `${e.avgReactionMs}ms` : '—'}</strong></div>
-          <div class="st-metric"><span>ACC</span><strong>${e.accuracyPct}%</strong></div>
-          <div class="st-metric"><span>STREAK</span><strong>${e.maxStreak}x</strong></div>
+          <div class="st-metric"><span>STYLE</span><strong style="color:${getStyleColor(e.peakStyle)}">${e.peakStyle}</strong></div>
+          <div class="st-metric"><span>PARRY</span><strong>${e.parries}</strong></div>
+          <div class="st-metric"><span>KILLS</span><strong>${e.kills}</strong></div>
           <div class="st-score">${e.score.toLocaleString()}</div>
         </div>
       `
@@ -176,13 +171,13 @@ export class StageMonitorView {
     if (!t || t.state === 'lobby') {
       el.innerHTML = `
         <div class="stage-standby">
-          <div class="kicker">BOOTH STATION READY</div>
-          <h2>STEP UP TO PLAY!</h2>
-          <p>60 seconds. Mouse-only reflexes. Beat <strong>${topScore.toLocaleString()}</strong> to claim the #1 Booth Crown.</p>
+          <div class="kicker">BOOTH ARENA OPEN</div>
+          <h2>STEP UP & PARRY!</h2>
+          <p>Deflect sniper lasers, hit <strong>SSS</strong> Style, and execute <strong>OMEGA WARDEN</strong> to beat <strong>${topScore.toLocaleString()}</strong>.</p>
           <div class="standby-pills">
-            <div>⚡ 3-Phase Escalation</div>
-            <div>🎯 Pro Reaction Radar</div>
-            <div>🏆 Instant PNG Scout Card</div>
+            <div>⚔ 1v50 Cyber Blade Action</div>
+            <div>⚡ Sekiro-Style Bullet Parries</div>
+            <div>🏆 Instant 1080×1350 Combat Card</div>
           </div>
         </div>
       `;
@@ -192,12 +187,12 @@ export class StageMonitorView {
     const gap = Math.max(0, topScore - t.score);
     const pctToTop = topScore > 0 ? Math.min(100, Math.round((t.score / topScore) * 100)) : 100;
     const remSec = (t.timeRemainingMs / 1000).toFixed(1);
+    const sColor = getStyleColor(t.styleGrade);
 
-    const bars = (t.recentHits.length ? t.recentHits : [340, 290, 260, 240, 275])
-      .map((ms) => {
-        const h = Math.max(18, Math.min(100, Math.round(115 - (ms - 160) * 0.22)));
-        const fast = ms <= 280;
-        return `<div class="wave-bar ${fast ? 'fast' : ''}" style="height:${h}%" title="${ms}ms"></div>`;
+    const bars = (t.recentIntensity.length ? t.recentIntensity : [24, 38, 52, 66, 48, 74])
+      .map((val) => {
+        const h = Math.max(16, Math.min(100, val));
+        return `<div class="wave-bar ${val >= 65 ? 'fast' : ''}" style="height:${h}%"></div>`;
       })
       .join('');
 
@@ -205,34 +200,52 @@ export class StageMonitorView {
       <div class="live-feed">
         <div class="live-head">
           <span class="live-dot"></span>
-          <span>${t.isAttractMode ? 'AI SHOWCASE DEMO' : 'LIVE ON BOOTH STATION'}</span>
-          <span class="phase-tag phase-${t.phase.toLowerCase()}">${t.phase}</span>
+          <span>${t.isAttractMode ? 'AI BLADE MASTER DEMO' : 'LIVE ON BOOTH STATION'}</span>
+          <span class="phase-tag ${t.bossHpPct !== null ? 'phase-clutch' : ''}">${t.phase}</span>
         </div>
-
-        <div class="live-player-name">${this.escapeHtml(t.playerName)}</div>
 
         <div class="live-score-row">
-          <div class="live-score">${t.score.toLocaleString()}</div>
-          <div class="live-timer ${t.timeRemainingMs <= 10000 ? 'danger' : ''}">${remSec}s</div>
+          <div>
+            <div class="live-player-name">${this.escapeHtml(t.playerName)}</div>
+            <div class="live-score">${t.score.toLocaleString()}</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:52px;font-weight:900;line-height:1;color:${sColor};text-shadow:0 0 22px ${sColor}">${t.styleGrade}</div>
+            <div class="live-timer ${t.timeRemainingMs <= 15000 ? 'danger' : ''}">${remSec}s</div>
+          </div>
         </div>
 
-        <div class="record-chase">
-          <div class="chase-labels">
-            <span>${gap === 0 && t.score > 0 ? '🔥 BEATING #1 RECORD!' : `${gap.toLocaleString()} PTS TO #1`}</span>
-            <span>${pctToTop}%</span>
-          </div>
-          <div class="chase-bar"><div class="chase-fill" style="width:${pctToTop}%"></div></div>
-        </div>
+        ${
+          t.bossHpPct !== null
+            ? `
+            <div class="record-chase">
+              <div class="chase-labels" style="color:#ff3b5c">
+                <span>⚠ OMEGA WARDEN BOSS HP</span>
+                <span>${t.bossHpPct}%</span>
+              </div>
+              <div class="chase-bar"><div class="chase-fill" style="width:${t.bossHpPct}%;background:linear-gradient(90deg,#ff2e63,#fb7185)"></div></div>
+            </div>
+          `
+            : `
+            <div class="record-chase">
+              <div class="chase-labels">
+                <span>${gap === 0 && t.score > 0 ? '🔥 BEATING #1 BOOTH RECORD!' : `${gap.toLocaleString()} PTS TO #1`}</span>
+                <span>${pctToTop}%</span>
+              </div>
+              <div class="chase-bar"><div class="chase-fill" style="width:${pctToTop}%"></div></div>
+            </div>
+          `
+        }
 
         <div class="live-mini-stats">
-          <div class="lm-card"><span>STREAK</span><strong class="gold">${t.streak}x</strong></div>
-          <div class="lm-card"><span>MULTIPLIER</span><strong class="accent">${t.multiplier}x</strong></div>
-          <div class="lm-card"><span>AVG REACT</span><strong>${t.avgReactionMs > 0 ? `${t.avgReactionMs}ms` : '—'}</strong></div>
-          <div class="lm-card"><span>ACCURACY</span><strong>${t.accuracyPct}%</strong></div>
+          <div class="lm-card"><span>PARRIES</span><strong class="gold">${t.parries}</strong></div>
+          <div class="lm-card"><span>KILLS</span><strong class="accent">${t.kills}</strong></div>
+          <div class="lm-card"><span>COMBO</span><strong>${t.combo}x (${t.styleMultiplier.toFixed(1)}x)</strong></div>
+          <div class="lm-card"><span>OVERDRIVE</span><strong class="${t.overdriveCharge >= 100 ? 'gold' : ''}">${t.overdriveCharge}%</strong></div>
         </div>
 
         <div class="wave-box">
-          <div class="wave-title">REACTION PULSE TELEMETRY (RECENT HITS)</div>
+          <div class="wave-title">COMBAT INTENSITY TELEMETRY</div>
           <div class="wave-bars">${bars}</div>
         </div>
 
@@ -251,11 +264,17 @@ export class StageMonitorView {
     if (!banner) return;
 
     banner.innerHTML = `
-      <div class="rec-inner ${summary.isNewRecord ? 'new-rec' : ''}">
-        <div class="rec-tag">${summary.isNewRecord ? '🏆 NEW BOOTH #1 RECORD!' : `MATCH FINISHED · RANK #${summary.leaderboardRank}`}</div>
+      <div class="rec-inner ${summary.isNewRecord || summary.metrics.bossDefeated ? 'new-rec' : ''}">
+        <div class="rec-tag">${
+          summary.isNewRecord
+            ? '🏆 NEW BOOTH #1 RECORD!'
+            : summary.metrics.bossDefeated
+              ? '⚔ OMEGA WARDEN EXECUTED!'
+              : `RUN COMPLETE · RANK #${summary.leaderboardRank}`
+        }</div>
         <div class="rec-name">${this.escapeHtml(summary.playerName)}</div>
         <div class="rec-score">${summary.score.toLocaleString()} PTS</div>
-        <div class="rec-meta">${summary.metrics.rank} · ${summary.metrics.archetype} · ${summary.metrics.avgReactionMs}ms AVG · ${summary.metrics.accuracyPct}% ACC</div>
+        <div class="rec-meta">${summary.metrics.peakStyle} STYLE · ${summary.metrics.parries} PARRIES · ${summary.metrics.kills} KILLS · ${summary.metrics.archetype}</div>
       </div>
     `;
     banner.classList.remove('hidden');

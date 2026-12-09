@@ -4,20 +4,20 @@ import { LeaderboardStore } from '../booth/LeaderboardStore';
 import { renderScoutCardDataUrl } from '../booth/ScoutCardRenderer';
 import { GameEngine } from '../engine/GameEngine';
 import type { GameMode, MatchSummary } from '../types';
-import { buildRadarSvg } from './RadarChart';
 import { ArenaCanvasRenderer } from './ArenaCanvasRenderer';
+import { buildRadarSvg } from './RadarChart';
 
 const RANDOM_TAGS = [
-  'SKY_VEX',
-  'C9_STRIKE',
-  'JET_SPARK',
-  'APEX_LYNX',
+  'SKY_RONIN',
+  'C9_BLADE',
+  'JET_PARRY',
+  'APEX_VEX',
   'CLOUD_ACE',
   'PULSE_KAI',
-  'NEON_DRIFT',
+  'NEON_SLASH',
   'RIDER_ZED',
-  'ZERO_FLICK',
-  'NOVA_CLUTCH',
+  'ZERO_CLUTCH',
+  'NOVA_FANG',
 ];
 
 export class PlayStationView {
@@ -28,7 +28,7 @@ export class PlayStationView {
   private engine: GameEngine;
   private renderer!: ArenaCanvasRenderer;
 
-  private selectedMode: GameMode = 'blitz60';
+  private selectedMode: GameMode = 'gauntlet90';
   private lastSummary: MatchSummary | null = null;
   private stageMonitorConnected = false;
   private lastStagePongAt = 0;
@@ -48,32 +48,41 @@ export class PlayStationView {
       {
         onSound: (ev) => {
           switch (ev.kind) {
-            case 'hit':
-              this.audio.playHit(ev.streak, ev.isCrit, ev.targetKind);
+            case 'slash':
+              this.audio.playSlash();
               break;
-            case 'syncComplete':
-              this.audio.playSyncComplete(ev.streak);
+            case 'parry':
+              this.audio.playParry(ev.combo);
               break;
-            case 'coreShatter':
-              this.audio.playCoreShatter();
+            case 'kill':
+              this.audio.playKill(ev.combo);
               break;
-            case 'miss':
-              this.audio.playMiss();
+            case 'multikill':
+              this.audio.playMultiKill(ev.count);
               break;
-            case 'decoy':
-              this.audio.playDecoy();
+            case 'dash':
+              this.audio.playDash(ev.clutch);
+              break;
+            case 'overdrive':
+              this.audio.playOverdrive();
+              break;
+            case 'sniperLock':
+              this.audio.playSniperLock();
+              break;
+            case 'damage':
+              this.audio.playDamage();
+              break;
+            case 'bossSpawn':
+              this.audio.playBossSpawn();
+              break;
+            case 'bossKill':
+              this.audio.playBossKill();
               break;
             case 'countdown':
               this.audio.playCountdown(ev.step);
               break;
-            case 'phase':
-              this.audio.playPhase(ev.phase);
-              break;
-            case 'tick':
-              this.audio.playTick();
-              break;
             case 'finish':
-              this.audio.playFinish(ev.isNewRecord);
+              this.audio.playFinish(ev.victory);
               break;
           }
         },
@@ -109,47 +118,39 @@ export class PlayStationView {
           <div class="hud-brand">
             <span class="brand-dot"></span>
             <div>
-              <div class="brand-title">SKYLINE PULSE</div>
-              <div class="brand-sub">BOOTH REFLEX ARENA · OFFLINE-FIRST</div>
+              <div class="brand-title">CLUTCH PARRY</div>
+              <div class="brand-sub">1v50 CYBER ARENA · OFFLINE-FIRST</div>
             </div>
           </div>
 
-          <div class="hud-telemetry" id="hud-telemetry">
+          <div class="hud-telemetry">
             <div class="hud-pill">
               <span class="pill-lbl">SCORE</span>
               <span class="pill-val accent" id="hud-score">0</span>
             </div>
             <div class="hud-pill">
               <span class="pill-lbl">TIME</span>
-              <span class="pill-val" id="hud-time">60.0s</span>
+              <span class="pill-val" id="hud-time">90.0s</span>
             </div>
             <div class="hud-pill">
-              <span class="pill-lbl">STREAK</span>
-              <span class="pill-val gold" id="hud-streak">0x (1x)</span>
+              <span class="pill-lbl">PARRIES / KILLS</span>
+              <span class="pill-val gold" id="hud-pk">0 / 0</span>
             </div>
-            <div class="hud-pill phase-pill">
-              <span class="pill-lbl">PHASE</span>
-              <span class="pill-val" id="hud-phase">STANDBY</span>
+            <div class="hud-pill">
+              <span class="pill-lbl">SHIELDS</span>
+              <span class="pill-val" id="hud-hp">♦♦♦♦</span>
             </div>
           </div>
 
           <div class="hud-actions">
             <span class="sync-badge" id="sync-badge" title="Dual-Screen BroadcastChannel Status">
               <span class="sync-led"></span>
-              <span id="sync-badge-text">LOCAL READY</span>
+              <span id="sync-badge-text">OFFLINE READY</span>
             </span>
-            <button class="btn btn-stage" id="btn-launch-stage" title="Open live leaderboard on second monitor">
-              📺 Launch Stage Monitor
-            </button>
-            <button class="btn btn-ghost" id="btn-attract" title="Toggle live AI booth attract mode">
-              ▶ Attract
-            </button>
-            <button class="btn btn-ghost" id="btn-mute" title="Toggle Web Audio Synth">
-              🔊
-            </button>
-            <button class="btn btn-ghost" id="btn-ops" title="Booth Admin Controls (Shift+A)">
-              ⚙ Ops
-            </button>
+            <button class="btn btn-stage" id="btn-launch-stage">📺 Stage TV</button>
+            <button class="btn btn-ghost" id="btn-attract">▶ AI Demo</button>
+            <button class="btn btn-ghost" id="btn-mute">🔊</button>
+            <button class="btn btn-ghost" id="btn-ops">⚙ Ops</button>
           </div>
         </header>
 
@@ -158,40 +159,38 @@ export class PlayStationView {
         <main class="arena-wrap">
           <canvas id="arena-canvas"></canvas>
 
-          <!-- Attract Mode Banner -->
           <div class="attract-banner hidden" id="attract-banner">
-            <div class="attract-badge">LIVE BOOTH AI SHOWCASE</div>
-            <div class="attract-headline">CAN YOU BEAT #<span id="attract-top-score">18,940</span>?</div>
-            <button class="btn btn-primary btn-lg" id="btn-exit-attract">CLICK ANYWHERE OR PRESS PLAY TO CHALLENGE</button>
+            <div class="attract-badge">LIVE AI BLADE MASTER SHOWCASE</div>
+            <div class="attract-headline">SLAY OMEGA WARDEN · BEAT #<span id="attract-top-score">34,850</span></div>
+            <button class="btn btn-primary btn-lg" id="btn-exit-attract">CLICK ANYWHERE TO STEP INTO THE ARENA</button>
           </div>
 
-          <!-- Lobby Overlay -->
           <section class="overlay-panel" id="lobby-overlay">
             <div class="lobby-grid">
               <div class="lobby-main card-glass">
                 <div class="kicker">CLOUD9 × JETBRAINS · EVENT MINI GAME</div>
-                <h1 class="hero-title">SKYLINE <span>PULSE</span></h1>
+                <h1 class="hero-title">CLUTCH <span>PARRY</span></h1>
                 <p class="hero-desc">
-                  Zero-tutorial 60-second esports reflex challenge built for live tournament booths.
-                  Mouse-only precision flicks, overdrive streaks, and dual-screen offline leaderboards.
+                  High-octane 1v50 cyber blade survival built for live esports booths.
+                  Deflect sniper lasers back through entire squads, chain <strong>SSS</strong> Style combos, and execute <strong>OMEGA WARDEN</strong>.
                 </p>
 
                 <div class="legend-strip">
                   <div class="legend-item">
                     <span class="dot dot-pulse"></span>
-                    <div><strong>Pulse / Drone</strong><small>Center hit = 2x Crit</small></div>
-                  </div>
-                  <div class="legend-item">
-                    <span class="dot dot-sync"></span>
-                    <div><strong>Sync Duo</strong><small>Chain both for +500</small></div>
-                  </div>
-                  <div class="legend-item">
-                    <span class="dot dot-decoy"></span>
-                    <div><strong>Red Firewall</strong><small>DO NOT CLICK (-200)</small></div>
+                    <div><strong>Mouse Move (or WASD)</strong><small>Zero-tutorial single-hand flow</small></div>
                   </div>
                   <div class="legend-item">
                     <span class="dot dot-core"></span>
-                    <div><strong>Skyline Core</strong><small>3x hits in Clutch!</small></div>
+                    <div><strong>Left Click: Slash & Parry</strong><small>Deflect bullets into 3x piercing bolts</small></div>
+                  </div>
+                  <div class="legend-item">
+                    <span class="dot dot-sync"></span>
+                    <div><strong>Right Click / Space: Dash</strong><small>Invulnerable blink + resets on Parry</small></div>
+                  </div>
+                  <div class="legend-item">
+                    <span class="dot dot-decoy"></span>
+                    <div><strong>Q / E: Skyline Overdrive</strong><small>Reflect all bullets + shockwave burst</small></div>
                   </div>
                 </div>
 
@@ -206,13 +205,13 @@ export class PlayStationView {
                   <div class="field-group">
                     <label>BOOTH FORMAT</label>
                     <div class="mode-toggle">
-                      <button class="mode-btn active" data-mode="blitz60">
-                        <strong>60s BLITZ</strong>
-                        <span>3-Phase Full Match</span>
+                      <button class="mode-btn active" data-mode="gauntlet90">
+                        <strong>90s BOSS GAUNTLET</strong>
+                        <span>3 Waves + Omega Warden</span>
                       </button>
-                      <button class="mode-btn" data-mode="sprint30">
-                        <strong>30s SPRINT</strong>
-                        <span>Fast Queue Drill</span>
+                      <button class="mode-btn" data-mode="blitz45">
+                        <strong>45s BLITZ RUSH</strong>
+                        <span>Fast Queue Boss Sprint</span>
                       </button>
                     </div>
                   </div>
@@ -220,10 +219,10 @@ export class PlayStationView {
 
                 <div class="cta-row">
                   <button class="btn btn-primary btn-xl" id="btn-start-match">
-                    ⚡ ENTER ARENA
+                    ⚔ ENTER ARENA
                   </button>
                   <button class="btn btn-outline" id="btn-lobby-stage">
-                    📺 Open 2nd-Monitor Stage Display
+                    📺 Open 2nd-Monitor Stage TV
                   </button>
                 </div>
               </div>
@@ -231,8 +230,8 @@ export class PlayStationView {
               <aside class="lobby-side card-glass">
                 <div class="side-header">
                   <div>
-                    <div class="kicker">OFFLINE LOCAL LEADERBOARD</div>
-                    <h2 id="mini-lb-title">TOP 5 · 60S BLITZ</h2>
+                    <div class="kicker">OFFLINE BOOTH LEADERBOARD</div>
+                    <h2 id="mini-lb-title">TOP 5 · 90S GAUNTLET</h2>
                   </div>
                   <span class="offline-chip">NO WI-FI REQUIRED</span>
                 </div>
@@ -242,20 +241,18 @@ export class PlayStationView {
             </div>
           </section>
 
-          <!-- Summary / Pro Scout Card Overlay -->
           <section class="overlay-panel hidden" id="summary-overlay"></section>
 
-          <!-- Booth Ops Admin Drawer -->
           <aside class="ops-drawer hidden" id="ops-drawer">
             <div class="ops-head">
               <h3>⚙ Booth Ops Console</h3>
               <button class="btn btn-ghost btn-sm" id="btn-ops-close">✕</button>
             </div>
-            <p class="ops-note">All scores persist locally via <code>localStorage</code> and stream to the Stage Monitor via <code>BroadcastChannel</code> with zero internet.</p>
+            <p class="ops-note">All scores persist locally via <code>localStorage</code> and sync to Stage TV via <code>BroadcastChannel</code> with zero internet.</p>
             <div class="ops-list">
               <label class="ops-toggle">
                 <input type="checkbox" id="chk-auto-attract" checked />
-                <span>Auto-start Attract Showcase after 30s idle</span>
+                <span>Auto-start AI Blade Demo after 30s idle</span>
               </label>
               <button class="btn btn-stage full" id="btn-ops-stage">📺 Launch Stage Monitor Window</button>
               <button class="btn btn-outline full" id="btn-ops-csv">⬇ Export Booth Scores (CSV)</button>
@@ -284,26 +281,50 @@ export class PlayStationView {
 
     window.addEventListener('resize', () => this.renderer.resize());
     window.addEventListener('pointermove', markActive);
+
     window.addEventListener('keydown', (e) => {
       markActive();
-      if (e.shiftKey && e.key.toLowerCase() === 'a') {
+      if (e.shiftKey && e.key.toLowerCase() === 'a' && document.activeElement !== nameInput) {
         this.toggleOps();
+        return;
       }
-      if (e.key === 'Escape' && this.engine.state === 'playing') {
+      if (document.activeElement === nameInput) return;
+
+      this.engine.setKey(e.code, true);
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (this.engine.state === 'playing' && !this.engine.isAttractMode) {
+          this.engine.triggerDash();
+        }
+      } else if (e.code === 'KeyQ' || e.code === 'KeyE') {
+        if (this.engine.state === 'playing' && !this.engine.isAttractMode) {
+          this.engine.triggerOverdrive();
+        }
+      } else if (e.key === 'Escape' && this.engine.state === 'playing') {
         this.engine.returnToLobby();
         this.syncOverlayVisibility();
       }
     });
 
+    window.addEventListener('keyup', (e) => {
+      this.engine.setKey(e.code, false);
+    });
+
+    // Prevent right-click context menu on arena so RMB Phase Dash feels native!
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
     canvas.addEventListener('pointermove', (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width;
-      const ny = (e.clientY - rect.top) / rect.height;
-      this.renderer.setPointer(nx, ny, true);
+      if (this.engine.isAttractMode) return;
+      const pt = this.renderer.clientToArena(e.clientX, e.clientY);
+      this.engine.setPointer(pt.x, pt.y, true);
     });
+
     canvas.addEventListener('pointerleave', () => {
-      this.renderer.setPointer(0.5, 0.5, false);
+      if (!this.engine.isAttractMode) {
+        this.engine.setPointer(this.engine.input.pointerX, this.engine.input.pointerY, false);
+      }
     });
+
     canvas.addEventListener('pointerdown', (e) => {
       markActive();
       this.audio.unlock();
@@ -312,32 +333,36 @@ export class PlayStationView {
         return;
       }
       if (this.engine.state !== 'playing') return;
-      const rect = canvas.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width;
-      const ny = (e.clientY - rect.top) / rect.height;
-      this.renderer.setPointer(nx, ny, true);
-      this.renderer.triggerClickPulse();
-      this.engine.handlePointerDown(nx, ny, this.renderer.getAspectRatio());
+
+      const pt = this.renderer.clientToArena(e.clientX, e.clientY);
+      this.engine.setPointer(pt.x, pt.y, true);
+
+      if (e.button === 2) {
+        this.engine.triggerDash();
+      } else if (e.button === 1) {
+        e.preventDefault();
+        this.engine.triggerOverdrive();
+      } else {
+        this.engine.triggerSlash();
+      }
     });
 
-    // Mode toggle buttons
+    // Mode toggle
     this.root.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         markActive();
-        this.selectedMode = (btn.dataset.mode as GameMode) || 'blitz60';
+        this.selectedMode = (btn.dataset.mode as GameMode) || 'gauntlet90';
         this.root.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         this.renderMiniLeaderboard();
       });
     });
 
-    // Random gamertag
     this.root.querySelector('#btn-random-tag')?.addEventListener('click', () => {
       markActive();
       nameInput.value = RANDOM_TAGS[Math.floor(Math.random() * RANDOM_TAGS.length)];
     });
 
-    // Start match
     const startNow = () => {
       markActive();
       this.audio.unlock();
@@ -349,46 +374,33 @@ export class PlayStationView {
       if (e.key === 'Enter') startNow();
     });
 
-    // Launch Stage Monitor (2nd screen)
     const openStage = () => {
       markActive();
       const stageUrl = `${window.location.origin}${window.location.pathname}#stage`;
-      window.open(stageUrl, 'SkylinePulseStageMonitor', 'width=1360,height=820,menubar=no,toolbar=no');
-      this.sync.send({
-        type: 'LEADERBOARD_UPDATED',
-        payload: {
-          entries: this.store.getAllEntries(),
-          totalMatchesToday: this.store.getTotalMatchesToday(),
-        },
-      });
+      window.open(stageUrl, 'ClutchParryStageTV', 'width=1360,height=820,menubar=no,toolbar=no');
+      this.broadcastLeaderboard();
       this.sync.send({ type: 'PING', payload: { from: 'station', at: Date.now() } });
     };
     this.root.querySelector('#btn-launch-stage')?.addEventListener('click', openStage);
     this.root.querySelector('#btn-lobby-stage')?.addEventListener('click', openStage);
     this.root.querySelector('#btn-ops-stage')?.addEventListener('click', openStage);
 
-    // Attract mode toggle
     this.root.querySelector('#btn-attract')?.addEventListener('click', () => {
       markActive();
-      if (this.engine.isAttractMode) {
-        this.exitAttractToLobby();
-      } else {
-        this.enterAttractMode();
-      }
+      if (this.engine.isAttractMode) this.exitAttractToLobby();
+      else this.enterAttractMode();
     });
     this.root.querySelector('#btn-exit-attract')?.addEventListener('click', () => {
       markActive();
       this.exitAttractToLobby();
     });
 
-    // Mute toggle
     const muteBtn = this.root.querySelector<HTMLButtonElement>('#btn-mute')!;
     muteBtn.addEventListener('click', () => {
       const muted = this.audio.toggleMute();
       muteBtn.textContent = muted ? '🔇' : '🔊';
     });
 
-    // Ops drawer controls
     this.root.querySelector('#btn-ops')?.addEventListener('click', () => this.toggleOps());
     this.root.querySelector('#btn-ops-close')?.addEventListener('click', () => this.toggleOps(false));
     this.root.querySelector<HTMLInputElement>('#chk-auto-attract')?.addEventListener('change', (e) => {
@@ -400,7 +412,7 @@ export class PlayStationView {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `skyline-pulse-booth-scores-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `clutch-parry-booth-scores-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -420,7 +432,6 @@ export class PlayStationView {
       this.toggleOps(false);
     });
 
-    // Listen for Stage Monitor Pings/Pongs
     this.sync.subscribe((msg) => {
       if (msg.type === 'PING' && msg.payload.from === 'stage') {
         this.stageMonitorConnected = true;
@@ -434,7 +445,6 @@ export class PlayStationView {
       }
     });
 
-    // Heartbeat ping every 3 seconds
     window.setInterval(() => {
       this.sync.send({ type: 'PING', payload: { from: 'station', at: Date.now() } });
       if (this.stageMonitorConnected && Date.now() - this.lastStagePongAt > 8000) {
@@ -460,10 +470,10 @@ export class PlayStationView {
   }
 
   private enterAttractMode(): void {
-    const top = this.store.getTopScore('blitz60');
+    const top = this.store.getTopScore('gauntlet90');
     const el = this.root.querySelector('#attract-top-score');
-    if (el) el.textContent = (top || 15000).toLocaleString();
-    this.engine.startMatch('C9_AUTOBOT', 'blitz60', true);
+    if (el) el.textContent = (top || 30000).toLocaleString();
+    this.engine.startMatch('C9_BLADE_AI', 'gauntlet90', true);
     this.syncOverlayVisibility();
   }
 
@@ -476,13 +486,9 @@ export class PlayStationView {
   }
 
   private syncOverlayVisibility(): void {
-    const lobby = this.root.querySelector('#lobby-overlay')!;
-    const summary = this.root.querySelector('#summary-overlay')!;
-    const attract = this.root.querySelector('#attract-banner')!;
-
-    lobby.classList.toggle('hidden', this.engine.state !== 'lobby');
-    summary.classList.toggle('hidden', this.engine.state !== 'summary');
-    attract.classList.toggle('hidden', !this.engine.isAttractMode);
+    this.root.querySelector('#lobby-overlay')!.classList.toggle('hidden', this.engine.state !== 'lobby');
+    this.root.querySelector('#summary-overlay')!.classList.toggle('hidden', this.engine.state !== 'summary');
+    this.root.querySelector('#attract-banner')!.classList.toggle('hidden', !this.engine.isAttractMode);
   }
 
   private renderMiniLeaderboard(): void {
@@ -492,11 +498,11 @@ export class PlayStationView {
     if (!listEl || !titleEl || !footerEl) return;
 
     titleEl.textContent =
-      this.selectedMode === 'blitz60' ? 'TOP 5 · 60S BLITZ' : 'TOP 5 · 30S SPRINT';
+      this.selectedMode === 'gauntlet90' ? 'TOP 5 · 90S GAUNTLET' : 'TOP 5 · 45S BLITZ';
     const entries = this.store.getEntriesByMode(this.selectedMode).slice(0, 5);
 
     if (entries.length === 0) {
-      listEl.innerHTML = `<div class="empty-lb">No booth runs yet. Step up and set the #1 record!</div>`;
+      listEl.innerHTML = `<div class="empty-lb">No booth runs yet. Step up and slay OMEGA WARDEN!</div>`;
     } else {
       listEl.innerHTML = entries
         .map(
@@ -504,8 +510,8 @@ export class PlayStationView {
           <div class="mini-lb-row ${i === 0 ? 'top-one' : ''}">
             <span class="lb-rank">#${i + 1}</span>
             <div class="lb-player">
-              <strong>${this.escapeHtml(e.playerName)}</strong>
-              <small>${e.avgReactionMs > 0 ? `${e.avgReactionMs}ms` : '—'} · ${e.accuracyPct}% ACC · ${e.maxStreak}x</small>
+              <strong>${this.escapeHtml(e.playerName)} ${e.bossDefeated ? '⚔' : ''}</strong>
+              <small>${e.peakStyle} STYLE · ${e.parries} PARRIES · ${e.kills} KILLS</small>
             </div>
             <span class="lb-score">${e.score.toLocaleString()}</span>
           </div>
@@ -517,7 +523,7 @@ export class PlayStationView {
     const hl = this.store.getBoothHighlights();
     footerEl.innerHTML = `
       <span>Matches Today: <strong>${hl.totalMatchesToday}</strong></span>
-      <span>Fastest Avg: <strong>${hl.fastestReactionMs ? `${hl.fastestReactionMs}ms` : '—'}</strong></span>
+      <span>Boss Slays: <strong>${hl.bossSlays}</strong></span>
     `;
   }
 
@@ -526,18 +532,20 @@ export class PlayStationView {
     if (!el) return;
 
     const m = summary.metrics;
-    const modeName = summary.mode === 'blitz60' ? '60S BOOTH BLITZ' : '30S PRO SPRINT';
+    const modeName = summary.mode === 'gauntlet90' ? '90S BOSS GAUNTLET' : '45S BLITZ RUSH';
 
     el.innerHTML = `
       <div class="summary-card card-glass">
         <div class="summary-top">
           <div>
-            <div class="kicker">${modeName} · MATCH COMPLETE</div>
+            <div class="kicker">${modeName} · ${summary.survived ? 'ARENA CLEARED' : 'SHIELD DEPLETED'}</div>
             <h2 class="summary-player">${this.escapeHtml(summary.playerName)}</h2>
             <div class="tier-row">
-              <span class="tier-badge tier-${m.rank.toLowerCase().replace(/\s+/g, '-')}">${m.rank}</span>
+              <span class="tier-badge tier-skyline-pro">${m.rank}</span>
               <span class="archetype-badge">${m.archetype}</span>
-              ${summary.isNewRecord ? `<span class="record-badge">🏆 NEW BOOTH RECORD!</span>` : ''}
+              <span class="archetype-badge">PEAK STYLE: ${m.peakStyle}</span>
+              ${m.bossDefeated ? `<span class="record-badge">⚔ BOSS EXECUTED!</span>` : ''}
+              ${summary.isNewRecord ? `<span class="record-badge">🏆 NEW BOOTH #1!</span>` : ''}
             </div>
           </div>
           <div class="summary-score-box">
@@ -547,37 +555,35 @@ export class PlayStationView {
         </div>
 
         <div class="summary-body">
-          <div class="radar-panel">
-            ${buildRadarSvg(m)}
-          </div>
+          <div class="radar-panel">${buildRadarSvg(m)}</div>
           <div class="stats-panel">
             <div class="stat-grid">
               <div class="stat-box">
-                <span>AVG REACTION</span>
-                <strong>${m.avgReactionMs > 0 ? `${m.avgReactionMs} ms` : '—'}</strong>
-                <small>Fastest: ${m.fastestReactionMs > 0 ? `${m.fastestReactionMs} ms` : '—'}</small>
+                <span>PERFECT PARRIES</span>
+                <strong>${m.parries}</strong>
+                <small>Parry Kills: ${m.parryKills}</small>
               </div>
               <div class="stat-box">
-                <span>ACCURACY / CRIT</span>
-                <strong>${m.accuracyPct}%</strong>
-                <small>Crit Rate: ${m.critRatePct}%</small>
+                <span>TOTAL KILLS</span>
+                <strong>${m.kills}</strong>
+                <small>Max Combo: ${m.maxCombo}x · Pentas: ${m.pentaKills}</small>
               </div>
               <div class="stat-box">
-                <span>MAX STREAK</span>
-                <strong>${m.maxStreak}x</strong>
-                <small>Sync Chains: ${m.syncChainsCompleted}</small>
+                <span>CLUTCH DODGES</span>
+                <strong>${m.clutchDodges}</strong>
+                <small>Hits Taken: ${m.damageTaken}</small>
               </div>
               <div class="stat-box">
-                <span>CLUTCH & DISCIPLINE</span>
-                <strong>+${m.clutchPoints.toLocaleString()}</strong>
-                <small>Firewalls Avoided: ${m.decoysAvoided} / Hit: ${m.decoysHit}</small>
+                <span>OMEGA WARDEN</span>
+                <strong>${m.bossDefeated ? 'SLAIN' : `${m.bossDamageDealt} DMG`}</strong>
+                <small>Peak Style: ${m.peakStyle}</small>
               </div>
             </div>
 
             <div class="summary-actions">
-              <button class="btn btn-primary btn-lg" id="btn-play-again">⚡ PLAY AGAIN</button>
+              <button class="btn btn-primary btn-lg" id="btn-play-again">⚔ PLAY AGAIN</button>
               <button class="btn btn-outline" id="btn-next-player">👤 NEXT PLAYER (CLEAN RESET)</button>
-              <button class="btn btn-stage" id="btn-download-card">⬇ SAVE PRO SCOUT CARD (PNG)</button>
+              <button class="btn btn-stage" id="btn-download-card">⬇ SAVE COMBAT CARD (PNG)</button>
             </div>
           </div>
         </div>
@@ -611,7 +617,7 @@ export class PlayStationView {
       if (!dataUrl) return;
       const a = document.createElement('a');
       a.href = dataUrl;
-      a.download = `skyline-pulse-${this.lastSummary.playerName.toLowerCase()}.png`;
+      a.download = `clutch-parry-${this.lastSummary.playerName.toLowerCase()}.png`;
       a.click();
     });
   }
@@ -619,30 +625,27 @@ export class PlayStationView {
   private updateHud(): void {
     const scoreEl = this.root.querySelector('#hud-score');
     const timeEl = this.root.querySelector('#hud-time');
-    const streakEl = this.root.querySelector('#hud-streak');
-    const phaseEl = this.root.querySelector('#hud-phase');
+    const pkEl = this.root.querySelector('#hud-pk');
+    const hpEl = this.root.querySelector('#hud-hp');
     const fillEl = this.root.querySelector<HTMLElement>('#timer-fill');
 
     if (scoreEl) scoreEl.textContent = this.engine.score.toLocaleString();
     if (timeEl) {
-      const rem = this.engine.state === 'lobby'
-        ? this.selectedMode === 'blitz60' ? 60 : 30
-        : this.engine.getTimeRemainingMs() / 1000;
+      const rem =
+        this.engine.state === 'lobby'
+          ? this.selectedMode === 'gauntlet90'
+            ? 90
+            : 45
+          : this.engine.getTimeRemainingMs() / 1000;
       timeEl.textContent = `${rem.toFixed(1)}s`;
-      timeEl.classList.toggle('danger', this.engine.state === 'playing' && rem <= 10);
+      timeEl.classList.toggle('danger', this.engine.state === 'playing' && rem <= 15);
     }
-    if (streakEl) {
-      streakEl.textContent = `${this.engine.streak}x (${this.engine.getMultiplier()}x)`;
-    }
-    if (phaseEl) {
-      phaseEl.textContent =
-        this.engine.state === 'playing'
-          ? this.engine.isAttractMode
-            ? 'AI SHOWCASE'
-            : this.engine.getPhase()
-          : this.engine.state === 'countdown'
-            ? 'LOCKING...'
-            : 'STANDBY';
+    if (pkEl) pkEl.textContent = `${this.engine.parries} / ${this.engine.kills}`;
+    if (hpEl) {
+      const filled = '♦'.repeat(Math.max(0, this.engine.player.hp));
+      const empty = '◇'.repeat(Math.max(0, this.engine.player.maxHp - this.engine.player.hp));
+      hpEl.textContent = filled + empty;
+      hpEl.classList.toggle('danger', this.engine.player.hp <= 1);
     }
     if (fillEl) {
       const pct =
@@ -650,7 +653,7 @@ export class PlayStationView {
           ? (this.engine.getTimeRemainingMs() / this.engine.getTotalDurationMs()) * 100
           : 100;
       fillEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-      fillEl.classList.toggle('clutch', this.engine.state === 'playing' && this.engine.getPhase() === 'CLUTCH');
+      fillEl.classList.toggle('clutch', Boolean(this.engine.getActiveBoss()));
     }
   }
 
@@ -659,7 +662,7 @@ export class PlayStationView {
     const text = this.root.querySelector('#sync-badge-text');
     if (!badge || !text) return;
     badge.classList.toggle('connected', this.stageMonitorConnected);
-    text.textContent = this.stageMonitorConnected ? 'STAGE MONITOR LIVE' : 'OFFLINE READY';
+    text.textContent = this.stageMonitorConnected ? 'STAGE TV LIVE' : 'OFFLINE READY';
   }
 
   private startLoop(): void {
@@ -671,7 +674,6 @@ export class PlayStationView {
       this.renderer.render(this.engine, now);
       this.updateHud();
 
-      // Auto-attract mode for unattended booth kiosk
       if (
         this.autoAttractEnabled &&
         !this.opsOpen &&

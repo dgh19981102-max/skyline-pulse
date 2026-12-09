@@ -1,23 +1,23 @@
-import type { GamePhase, TargetKind } from '../types';
-
 /**
- * 100% Procedural Web Audio API synthesizer — zero external audio files,
- * zero copyright risk, instant offline playback with musical streak escalation.
+ * 100% Procedural Web Audio API Combat Synthesizer —
+ * Metallic sword slashes, Sekiro-style resonant parry CLANGS, bass-heavy
+ * multikill booms, sniper lock-on tension, dash whooshes, and boss explosions.
+ * Zero external audio assets, zero copyright risks, 100% offline.
  */
 export class SynthAudioEngine {
   private ctx: AudioContext | null = null;
   muted = false;
 
-  // Pentatonic scale frequencies (C5..E7) for escalating streak feedback
-  private readonly pentatonic = [
-    523.25, 587.33, 659.25, 783.99, 880.0,
-    1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0,
+  private readonly scale = [
+    440, 493.88, 554.37, 659.25, 739.99, 880, 987.77, 1108.73, 1318.51, 1479.98,
   ];
 
   unlock(): void {
     if (this.muted) return;
     if (!this.ctx) {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (Ctx) this.ctx = new Ctx();
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -30,108 +30,147 @@ export class SynthAudioEngine {
     return this.muted;
   }
 
-  private tone(
+  private osc(
     freq: number,
-    durationSec: number,
+    dur: number,
     type: OscillatorType,
-    gainPeak: number,
-    slideToFreq?: number,
-    delaySec = 0
+    peak: number,
+    endFreq?: number,
+    delay = 0
   ): void {
     if (this.muted) return;
     this.unlock();
     if (!this.ctx) return;
 
-    const now = this.ctx.currentTime + delaySec;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    if (slideToFreq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideToFreq), now + durationSec);
+    const now = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, now);
+    if (endFreq !== undefined) {
+      o.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + dur);
     }
-
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + durationSec + 0.02);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(peak, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + dur + 0.02);
   }
 
-  playHit(streak: number, isCrit: boolean, targetKind: TargetKind): void {
-    const idx = Math.min(this.pentatonic.length - 1, Math.max(0, (streak - 1) % this.pentatonic.length));
-    const base = this.pentatonic[idx];
-    this.tone(base, isCrit ? 0.14 : 0.09, 'triangle', isCrit ? 0.18 : 0.13, base * 1.06);
-    if (isCrit) {
-      // Crisp crystalline harmonic overtone
-      this.tone(base * 1.5, 0.16, 'sine', 0.14, base * 2.0, 0.015);
+  private noise(dur: number, peak: number, highpassHz = 1200, delay = 0): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime + delay;
+    const length = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / length);
     }
-    if (targetKind === 'drone') {
-      this.tone(base * 0.5, 0.08, 'sawtooth', 0.06, base * 0.75);
-    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(highpassHz, now);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(peak, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now);
   }
 
-  playSyncComplete(streak: number): void {
-    const idx = Math.min(this.pentatonic.length - 3, Math.max(0, streak % 7));
-    this.tone(this.pentatonic[idx], 0.15, 'triangle', 0.16);
-    this.tone(this.pentatonic[idx + 2], 0.22, 'sine', 0.18, undefined, 0.055);
+  playSlash(): void {
+    this.noise(0.09, 0.14, 1800);
+    this.osc(520, 0.08, 'triangle', 0.1, 180);
   }
 
-  playCoreShatter(): void {
-    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
-    chord.forEach((f, i) => {
-      this.tone(f, 0.35, i % 2 === 0 ? 'triangle' : 'sine', 0.14, f * 1.03, i * 0.035);
+  playParry(combo: number): void {
+    // Crisp high-impact metallic CLANG + sub bass punch!
+    const root = this.scale[Math.min(this.scale.length - 1, combo % this.scale.length)];
+    this.osc(120, 0.18, 'sine', 0.28, 42);
+    this.osc(root * 2, 0.24, 'triangle', 0.2, root * 2.45);
+    this.osc(root * 3.17, 0.28, 'sine', 0.14, root * 2.9, 0.01);
+    this.noise(0.07, 0.16, 3200);
+  }
+
+  playKill(combo: number): void {
+    const f = this.scale[Math.min(this.scale.length - 1, combo % this.scale.length)];
+    this.osc(f, 0.11, 'triangle', 0.13, f * 1.12);
+    this.osc(150, 0.09, 'sine', 0.12, 60);
+  }
+
+  playMultiKill(count: number): void {
+    const base = count >= 5 ? 659.25 : 523.25;
+    const notes = count >= 5 ? [base, base * 1.25, base * 1.5, base * 2] : [base, base * 1.25, base * 1.5];
+    notes.forEach((n, i) => {
+      this.osc(n, 0.26, 'sawtooth', 0.1, n * 1.02, i * 0.055);
+      this.osc(n * 0.5, 0.24, 'triangle', 0.12, undefined, i * 0.055);
     });
   }
 
-  playMiss(): void {
-    this.tone(175, 0.09, 'sine', 0.08, 115);
+  playDash(clutchDodge: boolean): void {
+    this.noise(0.11, 0.16, 2200);
+    this.osc(280, 0.12, 'sine', 0.14, 720);
+    if (clutchDodge) {
+      this.osc(987.77, 0.18, 'triangle', 0.16, 1479.98, 0.03);
+    }
   }
 
-  playDecoy(): void {
-    this.tone(160, 0.22, 'sawtooth', 0.16, 72);
-    this.tone(120, 0.24, 'square', 0.09, 60, 0.04);
+  playOverdrive(): void {
+    const chord = [261.63, 392.0, 523.25, 659.25, 1046.5];
+    chord.forEach((f, i) => {
+      this.osc(f, 0.45, 'sawtooth', 0.09, f * 1.08, i * 0.03);
+    });
+    this.osc(90, 0.4, 'sine', 0.3, 36);
+  }
+
+  playSniperLock(): void {
+    this.osc(1240, 0.07, 'sine', 0.07, 1520);
+  }
+
+  playDamage(): void {
+    this.osc(140, 0.26, 'sawtooth', 0.22, 48);
+    this.noise(0.18, 0.2, 400);
+  }
+
+  playBossSpawn(): void {
+    this.osc(95, 0.65, 'sawtooth', 0.2, 46);
+    this.osc(142, 0.55, 'triangle', 0.18, 70, 0.12);
+    this.osc(440, 0.2, 'square', 0.08, 220, 0.25);
+  }
+
+  playBossKill(): void {
+    this.osc(110, 0.6, 'sine', 0.32, 32);
+    this.noise(0.5, 0.26, 500);
+    const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    fanfare.forEach((f, i) => {
+      this.osc(f, 0.36, 'triangle', 0.15, undefined, 0.12 + i * 0.065);
+    });
   }
 
   playCountdown(step: number): void {
     if (step > 0) {
-      this.tone(440, 0.11, 'sine', 0.13);
+      this.osc(440, 0.1, 'sine', 0.13);
     } else {
-      // GO!
-      this.tone(659.25, 0.12, 'triangle', 0.16);
-      this.tone(880, 0.24, 'triangle', 0.18, undefined, 0.06);
+      this.osc(659.25, 0.12, 'triangle', 0.16);
+      this.osc(880, 0.24, 'triangle', 0.18, undefined, 0.06);
     }
   }
 
-  playPhase(phase: GamePhase): void {
-    if (phase === 'OVERDRIVE') {
-      this.tone(440, 0.16, 'triangle', 0.14, 880);
-      this.tone(659.25, 0.22, 'sine', 0.14, 1318.5, 0.07);
-    } else if (phase === 'CLUTCH') {
-      // Dramatic heartbeat double pulse
-      this.tone(110, 0.16, 'sine', 0.22, 65);
-      this.tone(110, 0.18, 'sine', 0.22, 60, 0.17);
-      this.tone(880, 0.28, 'triangle', 0.13, 1046.5, 0.05);
-    }
-  }
-
-  playTick(): void {
-    this.tone(980, 0.055, 'sine', 0.1);
-  }
-
-  playFinish(isNewRecord: boolean): void {
-    if (isNewRecord) {
-      const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
-      fanfare.forEach((f, i) => {
-        this.tone(f, 0.34, 'triangle', 0.15, undefined, i * 0.07);
-      });
-    } else {
-      this.tone(523.25, 0.18, 'triangle', 0.14);
-      this.tone(659.25, 0.22, 'triangle', 0.14, undefined, 0.09);
-      this.tone(783.99, 0.32, 'sine', 0.15, undefined, 0.18);
-    }
+  playFinish(victory: boolean): void {
+    const seq = victory ? [523.25, 659.25, 783.99, 1046.5, 1567.98] : [392, 349.23, 329.63, 261.63];
+    seq.forEach((f, i) => {
+      this.osc(f, 0.3, 'triangle', 0.15, undefined, i * 0.08);
+    });
   }
 }

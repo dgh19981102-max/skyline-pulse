@@ -4,9 +4,9 @@ import { GameEngine } from '../src/engine/GameEngine';
 import {
   computeRankTier,
   computeScoutMetrics,
-  computeTargetHitPoints,
   getPhaseAtProgress,
-  getStreakMultiplier,
+  getStyleGrade,
+  getStyleMultiplier,
 } from '../src/engine/ScoringSystem';
 
 class MemoryStorage implements Storage {
@@ -31,151 +31,172 @@ class MemoryStorage implements Storage {
   }
 }
 
-describe('ScoringSystem', () => {
-  it('progresses phases cleanly across 60s Blitz and 30s Sprint', () => {
-    expect(getPhaseAtProgress('blitz60', 5_000)).toBe('CALIBRATION');
-    expect(getPhaseAtProgress('blitz60', 30_000)).toBe('OVERDRIVE');
-    expect(getPhaseAtProgress('blitz60', 50_000)).toBe('CLUTCH');
-    expect(getPhaseAtProgress('sprint30', 25_000)).toBe('CLUTCH');
+describe('Combat Style & ScoringSystem', () => {
+  it('scales DMC-style grades from D up to SSS with 4x multiplier', () => {
+    expect(getStyleGrade(0)).toBe('D');
+    expect(getStyleGrade(45)).toBe('A');
+    expect(getStyleGrade(65)).toBe('S');
+    expect(getStyleGrade(95)).toBe('SSS');
+    expect(getStyleMultiplier('SSS')).toBe(4.0);
   });
 
-  it('scales overdrive streak multipliers accurately', () => {
-    expect(getStreakMultiplier(0)).toBe(1);
-    expect(getStreakMultiplier(5)).toBe(1.5);
-    expect(getStreakMultiplier(10)).toBe(2);
-    expect(getStreakMultiplier(20)).toBe(3);
+  it('transitions waves cleanly into OMEGA BOSS phase', () => {
+    expect(getPhaseAtProgress('gauntlet90', 10_000)).toBe('WAVE 1 · BREACH');
+    expect(getPhaseAtProgress('gauntlet90', 40_000)).toBe('WAVE 2 · CROSSFIRE');
+    expect(getPhaseAtProgress('gauntlet90', 65_000)).toBe('FINAL · OMEGA BOSS');
   });
 
-  it('awards higher points for center crits, clutch phase, and faster reactions', () => {
-    const slowBody = computeTargetHitPoints({
-      kind: 'pulse',
-      isCrit: false,
-      reactionMs: 500,
-      multiplier: 1,
-      phase: 'CALIBRATION',
+  it('computes 5-axis Combat Scout metrics and SKYLINE LEGEND rank', () => {
+    const m = computeScoutMetrics({
+      mode: 'gauntlet90',
+      score: 32_000,
+      kills: 60,
+      parries: 20,
+      parryKills: 15,
+      clutchDodges: 5,
+      peakStylePoints: 96,
+      maxCombo: 28,
+      damageTaken: 1,
+      bossDefeated: true,
+      bossDamageDealt: 100,
+      pentaKills: 2,
+      survived: true,
     });
-    const fastCritClutch = computeTargetHitPoints({
-      kind: 'pulse',
-      isCrit: true,
-      reactionMs: 180,
-      multiplier: 3,
-      phase: 'CLUTCH',
-    });
-    expect(fastCritClutch.points).toBeGreaterThan(slowBody.points * 5);
-  });
-
-  it('computes 5-axis Pro Scout metrics and top rank tiers', () => {
-    const metrics = computeScoutMetrics({
-      mode: 'blitz60',
-      score: 19_200,
-      shotsFired: 50,
-      shotsHit: 48,
-      critHits: 32,
-      reactionSamplesMs: [210, 225, 240, 230],
-      maxStreak: 30,
-      decoysHit: 0,
-      decoysAvoided: 6,
-      clutchPoints: 6_800,
-      syncChainsCompleted: 4,
-      coresShattered: 1,
-    });
-    expect(metrics.rank).toBe('SKYLINE PRO');
-    expect(metrics.reactionScore).toBeGreaterThanOrEqual(95);
-    expect(metrics.disciplineScore).toBeGreaterThanOrEqual(95);
-    expect(computeRankTier('sprint30', 10_000)).toBe('SKYLINE PRO');
+    expect(m.rank).toBe('SKYLINE LEGEND');
+    expect(m.peakStyle).toBe('SSS');
+    expect(m.parryScore).toBeGreaterThanOrEqual(90);
+    expect(computeRankTier('blitz45', 16_000, true)).toBe('SKYLINE LEGEND');
   });
 });
 
-describe('GameEngine gameplay loop', () => {
-  it('handles countdown, hits, decoy penalty, and clean match completion', () => {
-    let completed = false;
-    const engine = new GameEngine({
-      onMatchComplete: () => {
-        completed = true;
-      },
-    });
-
-    engine.startMatch('TEST_PRO', 'sprint30', false);
-    expect(engine.state).toBe('countdown');
-
-    // Fast-forward countdown (2.4s)
+describe('GameEngine 1v50 Parry & Boss Combat', () => {
+  it('deflects enemy projectiles on slash, triggers hitstop, and resets dash cooldown', () => {
+    const engine = new GameEngine();
+    engine.startMatch('RONIN_TEST', 'blitz45', false);
     for (let i = 0; i < 60; i++) engine.update(50);
     expect(engine.state).toBe('playing');
-    expect(engine.targets.length).toBeGreaterThan(0);
 
-    // Hit the first non-decoy target squarely in center
-    const t = engine.targets.find((e) => e.kind !== 'decoy')!;
-    const hit = engine.handlePointerDown(t.x, t.y, 16 / 9);
-    expect(hit).toBe(true);
-    expect(engine.score).toBeGreaterThan(0);
-    expect(engine.streak).toBe(1);
-
-    // Inject a red decoy and verify hitting it penalizes score and breaks streak
-    engine.targets.push({
-      id: 'decoy_test',
-      kind: 'decoy',
-      x: 0.5,
-      y: 0.5,
-      vx: 0,
+    // Put dash on cooldown and spawn an enemy orb right in front of player
+    engine.player.dashCooldownMs = 700;
+    const px = engine.player.x;
+    const py = engine.player.y;
+    engine.projectiles.push({
+      id: 'test_orb',
+      x: px + 65,
+      y: py,
+      vx: -300,
       vy: 0,
-      radius: 0.06,
-      spawnedAt: engine.elapsedMs,
-      ttl: 2000,
-      hp: 1,
-      maxHp: 1,
-      wobblePhase: 0,
+      radius: 10,
+      friendly: false,
+      parried: false,
+      piercing: false,
+      damage: 1,
+      lifeMs: 0,
+      maxLifeMs: 3000,
+      color: '#ff6b35',
+      hitIds: [],
     });
-    const prevScore = engine.score;
-    const decoyHit = engine.handlePointerDown(0.5, 0.5, 16 / 9);
-    expect(decoyHit).toBe(false);
-    expect(engine.streak).toBe(0);
-    expect(engine.score).toBeLessThan(prevScore);
 
-    // Finish remaining 30s match
-    for (let i = 0; i < 650; i++) engine.update(50);
+    engine.setPointer(px + 120, py, true);
+    engine.triggerSlash();
+
+    expect(engine.parries).toBe(1);
+    expect(engine.hitstopMs).toBeGreaterThan(0);
+    expect(engine.player.dashCooldownMs).toBe(0);
+    expect(engine.projectiles[0].friendly).toBe(true);
+    expect(engine.projectiles[0].piercing).toBe(true);
+  });
+
+  it('grants clutch dodge bonus when dashing near incoming enemy bullets', () => {
+    const engine = new GameEngine();
+    engine.startMatch('DODGE_TEST', 'blitz45', false);
+    for (let i = 0; i < 60; i++) engine.update(50);
+
+    const px = engine.player.x;
+    const py = engine.player.y;
+    engine.projectiles.push({
+      id: 'near_orb',
+      x: px + 50,
+      y: py,
+      vx: -250,
+      vy: 0,
+      radius: 10,
+      friendly: false,
+      parried: false,
+      piercing: false,
+      damage: 1,
+      lifeMs: 0,
+      maxLifeMs: 3000,
+      color: '#ff6b35',
+      hitIds: [],
+    });
+
+    engine.setPointer(px, py - 200, true);
+    engine.triggerDash();
+
+    expect(engine.clutchDodges).toBe(1);
+    expect(engine.player.invulnMs).toBeGreaterThan(0);
+  });
+
+  it('spawns OMEGA WARDEN boss in final phase and completes match cleanly', () => {
+    let finished = false;
+    const engine = new GameEngine({
+      onMatchComplete: () => {
+        finished = true;
+      },
+    });
+    engine.startMatch('BOSS_TEST', 'blitz45', false);
+    for (let i = 0; i < 60; i++) engine.update(50);
+
+    // Keep player invulnerable to simulate full 45s survival to boss spawn & finish
+    let sawBoss = false;
+    for (let i = 0; i < 950; i++) {
+      engine.player.invulnMs = 500;
+      engine.update(50);
+      if (engine.getActiveBoss()) sawBoss = true;
+    }
+
+    expect(sawBoss).toBe(true);
     expect(engine.state).toBe('summary');
-    expect(completed).toBe(true);
+    expect(finished).toBe(true);
   });
 });
 
 describe('LeaderboardStore offline persistence', () => {
-  it('persists new records offline, sorts descending, and exports valid CSV', () => {
+  it('persists combat scores, tracks boss slays, and exports valid CSV', () => {
     const store = new LeaderboardStore(new MemoryStorage());
     store.clearAll();
-    expect(store.getAllEntries()).toHaveLength(0);
-
     const m = computeScoutMetrics({
-      mode: 'blitz60',
-      score: 15_000,
-      shotsFired: 40,
-      shotsHit: 36,
-      critHits: 20,
-      reactionSamplesMs: [250, 270],
-      maxStreak: 22,
-      decoysHit: 0,
-      decoysAvoided: 4,
-      clutchPoints: 4_500,
-      syncChainsCompleted: 3,
-      coresShattered: 1,
+      mode: 'gauntlet90',
+      score: 26_400,
+      kills: 51,
+      parries: 17,
+      parryKills: 12,
+      clutchDodges: 4,
+      peakStylePoints: 88,
+      maxCombo: 24,
+      damageTaken: 1,
+      bossDefeated: true,
+      bossDamageDealt: 96,
+      pentaKills: 1,
+      survived: true,
     });
-
     const res = store.recordMatch({
-      id: 'm1',
-      playerName: 'C9_DEMO',
-      mode: 'blitz60',
-      score: 15_000,
+      id: 'combat_1',
+      playerName: 'C9_RONIN',
+      mode: 'gauntlet90',
+      score: 26_400,
       timestamp: Date.now(),
       metrics: m,
       isNewRecord: true,
       leaderboardRank: 1,
+      survived: true,
     });
 
     expect(res.rank).toBe(1);
-    expect(store.getTopScore('blitz60')).toBe(15_000);
-    expect(store.getTotalMatchesToday()).toBe(1);
-
+    expect(store.getBoothHighlights().bossSlays).toBe(1);
     const csv = store.exportCsv();
-    expect(csv).toContain('C9_DEMO');
-    expect(csv).toContain('LIVE_BOOTH');
+    expect(csv).toContain('C9_RONIN');
+    expect(csv).toContain('YES');
   });
 });

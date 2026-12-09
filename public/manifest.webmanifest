@@ -1,10 +1,10 @@
 {
-  "name": "SKYLINE PULSE — Cloud9 Booth Reflex Arena",
-  "short_name": "SKYLINE PULSE",
-  "description": "60-second offline-first dual-screen esports reflex mini-game built for live tournament booths.",
+  "name": "CLUTCH PARRY — Cloud9 Booth Cyber Arena",
+  "short_name": "CLUTCH PARRY",
+  "description": "90-second 1v50 offline-first dual-screen cyber blade parry & boss arena built for live esports booths.",
   "start_url": "./",
   "display": "fullscreen",
-  "background_color": "#050914",
+  "background_color": "#030712",
   "theme_color": "#00AEFF",
   "orientation": "landscape",
   "icons": [

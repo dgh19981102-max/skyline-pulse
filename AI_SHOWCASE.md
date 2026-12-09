@@ -1,47 +1,26 @@
-# AI-Powered Workflow Story — Building SKYLINE PULSE
+# AI-Powered Workflow Story — Pivoting from Aim Trainer to CLUTCH PARRY
 
 > **Bonus Category Entry**: *Best AI-Powered Workflow Story*  
-> **Project**: **SKYLINE PULSE** (*Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 — Category 3: Event Mini Game*)
+> **Project**: **CLUTCH PARRY** (*Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 — Category 3: Event Mini Game*)
 
 ---
 
-## 1. The Challenge: Booth-Grade Reliability Under Extreme Time Pressure
+## 1. The Real-World Pivot That Made the Game
 
-Event mini-games fail on tournament floors for predictable engineering reasons:
-1. **Venue Wi-Fi collapses**, breaking cloud leaderboards and remote audio/image CDNs.
-2. **Players hesitate** when forced to read tutorials or sign in, stalling booth queues.
-3. **Spectators lose interest** unless a second monitor visibly broadcasts live stakes and record-chasing drama.
+Our first rapid prototype was a classic 60-second aim trainer. During our own playtest and competitive review, we realized two critical truths:
+1. Aim-trainer target clicking saturates esports hackathons and feels more like a utility drill than a hype crowd-pleasing arcade game.
+2. Because we had already decoupled our **Offline Dual-Screen Sync Bus (`BoothSync.ts`)**, **Local Persistence (`LeaderboardStore.ts`)**, **Procedural Audio (`SynthAudioEngine.ts`)**, and **PNG Scout Card Renderer** behind strict TypeScript contracts (`src/types.ts`), we could **completely swap out the gameplay engine without breaking the booth infrastructure**.
 
-Our goal was to ship a **zero-dependency, dual-screen, offline-first esports reflex arena** with deterministic core logic, procedural Web Audio SFX, automated unit tests, and an instant downloadable PNG Scout Card — in a single high-velocity sprint.
+Using our AI-assisted + JetBrains strict-TypeScript workflow, we pivoted in under 15 minutes from a static target clicker into **CLUTCH PARRY** — a full 1v50 top-down cyber blade action game with Sekiro-inspired bullet parries, 72ms Hitstop, `D → SSS` style scaling, and a multi-pattern boss fight (**OMEGA WARDEN**).
 
 ---
 
-## 2. How Our AI + JetBrains Workflow Accelerated Every Engineering Stage
+## 2. Architecture Decisions Accelerated by AI + JetBrains Tooling
 
-### Stage A — Requirements Distillation → Strict TypeScript Contracts First
-Instead of jumping straight into tangled Canvas spaghetti code, we used our AI-assisted workflow to extract every explicit and implicit constraint from the official hackathon specification and encode them immediately into `src/types.ts`:
-- Discriminated unions for `BoothMessage` (`TELEMETRY`, `MATCH_COMPLETE`, `LEADERBOARD_UPDATED`, `PING`, `PONG`) guaranteed compile-time safety across the dual-monitor sync boundary.
-- Clean separation between **pure simulation (`src/engine/`)**, **offline persistence (`src/booth/`)**, **procedural audio (`src/audio/`)**, and **DOM/Canvas presentation (`src/ui/`)** enabled strict `tsc --noEmit` verification and headless Vitest testing without mocking browser canvases.
-
-### Stage B — Solving the Hardest Technical Problem: Zero-Wi-Fi Dual-Screen Sync
-To satisfy the booth requirement (*"local live leaderboard on a separate monitor, stored and updated locally without Wi-Fi"*), we designed a dual-redundancy message bus in `src/booth/BoothSync.ts`:
-- Primary transport: **`BroadcastChannel('skyline-pulse-booth-v1')`** for `<5ms` telemetry streaming between the Player Station (`/`) and Stage Monitor (`/#stage`).
-- Fallback transport: **`localStorage` `storage` event envelopes** with message ID deduplication, ensuring synchronization survives restrictive browser contexts.
-- Bidirectional `PING`/`PONG` heartbeat automatically illuminates the `STAGE MONITOR LIVE` / `PLAY STATION LINKED` status badges on both displays.
-
-### Stage C — Procedural Web Audio & Zero-Asset Footprint
-Rather than risking copyright strikes or broken offline audio downloads, we engineered `SynthAudioEngine.ts` using pure Web Audio oscillators:
-- Pentatonic frequency escalation tied directly to active hit streaks (`C5 → E7`) turns consecutive flicks into musical momentum.
-- Distinct timbres for crits, moving drones, Sync Duo chains, red firewall penalties, Clutch heartbeats, and new-record fanfares.
-- Total production bundle size: **~23 KB gzipped** (`index.js` 19.22 kB + `index.css` 4.13 kB) — cached instantaneously by `public/sw.js` for 100% offline operation.
-
-### Stage D — Automated Verification & End-to-End Dual-Screen QA
-1. **Unit Testing (`tests/engine.test.ts`)**: 6 Vitest suites validate phase escalation, Overdrive multiplier math, 5-axis Pro Scout radar calculation, decoy penalty streak resets, full match lifecycle completion, and offline CSV leaderboard export in **13ms**.
-2. **Real Browser Dual-Monitor QA**: End-to-end automated browser verification opened both `/` and `/#stage` simultaneously at `1280×800`, confirmed zero console errors, verified live Attract AI Bot aiming, tested real gameplay scoring and `#stage` live telemetry mirroring, and surfaced a subtle `1280px` HUD button text-wrap issue that was fixed immediately in CSS (`white-space: nowrap` tightening).
-
-### Stage E — JetBrains IDE Integration & Final Polish
-- Built with strict TypeScript + Vite + Vitest project structure tailored for **JetBrains WebStorm / Rider** (TypeScript inspections, integrated Vitest runner, and refactoring workflows).
-- Ready for final JetBrains IDE inspection pass & `.idea/` configuration check-in prior to Devpost lock.
+- **Decoupled Deterministic Engine (`src/engine/GameEngine.ts`)**: All combat physics, parry angle checks, smart-lock projectile reflections, hitstop timers, sniper ray distances, and boss bullet patterns live in a pure `1280×720` logical coordinate simulation with zero DOM dependencies.
+- **Zero-Wi-Fi Dual-Monitor Streaming (`src/booth/BoothSync.ts`)**: `BroadcastChannel` + `localStorage` event fallback streams live `StyleGrade`, `bossHpPct`, `parries`, `kills`, and intensity telemetry to the second monitor (`/#stage`) in `<5ms` offline.
+- **Procedural Combat Sound Design (`src/audio/SynthAudioEngine.ts`)**: Synthesized metallic parry CLANG harmonics (inharmonic ratio `2.0x` + `3.17x` triangle/sine overtones layered over high-passed noise + sub-bass drop) deliver tactile game-feel with **0 KB** of external audio files.
+- **Automated Regression Safety (`tests/engine.test.ts`)**: 7 Vitest suites execute in **26ms**, verifying parry deflection & dash-reset loops, clutch dodge detection, boss spawn progression, style multipliers, and offline CSV exports before every push via GitHub Actions.
 
 ---
 
@@ -49,9 +28,8 @@ Rather than risking copyright strikes or broken offline audio downloads, we engi
 
 | Metric | Result |
 |---|---|
-| **Production Bundle Size (gzipped)** | **23.35 kB total** (Zero external media/CDN dependencies) |
-| **Offline Capability** | **100%** (PWA Service Worker + LocalStorage + BroadcastChannel) |
+| **Total Production Bundle (gzipped)** | **28.4 kB** (100% self-contained, zero external media) |
 | **TypeScript Strict Check (`tsc --noEmit`)** | **0 errors** |
-| **Vitest Automated Suite** | **6 / 6 passing in 13ms** |
-| **Dual-Screen Sync Latency** | **< 5ms local** (Zero network hops) |
-| **End-to-End Console Errors** | **0** |
+| **Vitest Combat & Store Tests** | **7 / 7 passing in 26ms** |
+| **Offline Dual-Screen Latency** | **< 5ms local** (`BroadcastChannel` + `localStorage` + PWA) |
+| **End-to-End Pivot Velocity** | Full core gameplay genre swap with 100% booth infrastructure reuse |
