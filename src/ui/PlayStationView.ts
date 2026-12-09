@@ -67,22 +67,28 @@ export class PlayStationView {
         onDamageFlash: () => this.triggerDamageVignette(),
         onTelemetry: (payload) => this.sync.send({ type: 'TELEMETRY', payload }),
         onMatchComplete: (summary) => {
+          const prevOverall = this.store.getOverallChampion()?.score ?? 0;
+          const isOverallChamp = summary.score > prevOverall && summary.score > 0;
           const { rank, entries } = this.store.recordMatch(summary);
-          const finalized: MatchSummary = { ...summary, leaderboardRank: rank };
+          const finalized: MatchSummary = {
+            ...summary,
+            leaderboardRank: rank,
+            isNewRecord: summary.isNewRecord || isOverallChamp,
+          };
           this.lastSummary = finalized;
           this.sync.send({ type: 'MATCH_COMPLETE', payload: finalized });
           this.sync.send({
             type: 'LEADERBOARD_UPDATED',
             payload: { entries, totalMatchesToday: this.store.getTotalMatchesToday() },
           });
-          this.renderSummaryModal(finalized);
+          this.renderSummaryModal(finalized, isOverallChamp);
           this.renderMiniLeaderboard();
+          this.refreshIdleChampionDisplay();
         },
       },
       () => this.store.getTopScore(this.selectedMode)
     );
 
-    // Restore saved mouse sensitivity
     const savedSens = Number(window.localStorage.getItem(SENS_KEY));
     if (!Number.isNaN(savedSens) && savedSens >= 0.4 && savedSens <= 2.0) {
       this.engine.mouseSensitivity = savedSens;
@@ -91,6 +97,7 @@ export class PlayStationView {
 
     this.wireEvents();
     this.renderMiniLeaderboard();
+    this.refreshIdleChampionDisplay();
     this.startLoop();
   }
 
@@ -103,7 +110,7 @@ export class PlayStationView {
             <span class="brand-dot"></span>
             <div>
               <div class="brand-title">SKYLINE OPS · 3D FPS</div>
-              <div class="brand-sub">WEBGL BOOTH ARENA · OFFLINE-FIRST</div>
+              <div class="brand-sub">66M INTERACTIVE ARENA · OFFLINE-FIRST</div>
             </div>
           </div>
 
@@ -132,7 +139,7 @@ export class PlayStationView {
               <span id="sync-badge-text">OFFLINE READY</span>
             </span>
             <button class="btn btn-stage" id="btn-launch-stage">📺 Stage TV</button>
-            <button class="btn btn-ghost" id="btn-attract">▶ AI Demo</button>
+            <button class="btn btn-ghost" id="btn-attract">👑 Idle Showcase</button>
             <button class="btn btn-ghost" id="btn-mute">🔊</button>
             <button class="btn btn-ghost" id="btn-ops">⚙ Ops</button>
           </div>
@@ -185,8 +192,12 @@ export class PlayStationView {
 
             <div class="fps-bottom-left">
               <div class="diff-pill-hud" id="fps-diff-pill">ROOKIE · 1.0x</div>
+              <div class="shield-panel hidden" id="overshield-panel">
+                <div class="hp-row"><span>🛡 AEGIS OVER-SHIELD</span><strong id="fps-os-val">0</strong></div>
+                <div class="hp-bar"><div class="os-fill" id="fps-os-fill"></div></div>
+              </div>
               <div class="hp-panel">
-                <div class="hp-row"><span>SHIELD INTEGRITY</span><strong id="fps-hp-val">150</strong></div>
+                <div class="hp-row"><span>SHIELD INTEGRITY</span><strong id="fps-hp-val">150 / 150</strong></div>
                 <div class="hp-bar"><div class="hp-fill" id="fps-hp-fill"></div></div>
               </div>
               <div class="bt-panel" id="bt-panel">
@@ -206,48 +217,53 @@ export class PlayStationView {
                 <span id="fps-ammo-max">/ 30</span>
                 <small id="fps-reload-tag" class="hidden">RELOADING...</small>
               </div>
-              <div class="controls-strip">WASD Move · SPACE Jump · SHIFT Slide · LMB Shoot · RMB Scope · R Reload · 1-3 Switch</div>
+              <div class="controls-strip">WASD · SPACE Jump · SHIFT Slide · Shoot Barrels & Power-Up Beams · 1-3 Switch</div>
             </div>
           </div>
 
-          <div class="attract-banner hidden" id="attract-banner">
-            <div class="attract-badge">LIVE 3D WEBGL AI SHOWCASE</div>
-            <div class="attract-headline">BEAT #<span id="attract-top-score">36,450</span> IN 3D BOOTH FPS</div>
-            <button class="btn btn-primary btn-lg" id="btn-exit-attract">CLICK TO DROP INTO THE 3D ARENA</button>
+          <!-- Minimalist Idle / Attract Champion Showcase (ONLY Highest Score + Champion Name) -->
+          <div class="attract-banner champion-only hidden" id="attract-banner">
+            <div class="champ-crown">👑 CURRENT BOOTH CHAMPION</div>
+            <div class="champ-row">
+              <span class="champ-name" id="idle-champ-name">C9_TENZ_AI</span>
+              <span class="champ-score" id="idle-champ-score">32,450</span>
+            </div>
+            <button class="btn btn-primary btn-lg" id="btn-exit-attract">CLICK ANYWHERE TO CHALLENGE</button>
           </div>
 
+          <!-- Lobby Overlay -->
           <section class="overlay-panel" id="lobby-overlay">
             <div class="lobby-grid">
               <div class="lobby-main card-glass">
                 <div class="kicker">CLOUD9 × JETBRAINS · 3D WEBGL EVENT MINI GAME</div>
                 <h1 class="hero-title">SKYLINE <span>OPS</span></h1>
                 <p class="hero-desc">
-                  Accessible 60FPS 3D tactical FPS built for live booths. Pick <strong>ROOKIE</strong> for instant walk-up headshot fun, or push <strong>NIGHTMARE</strong> for 2.0x high-score bragging rights.
+                  66m multi-level cyber stadium with smooth ramps, jump pads, speed strips, explosive barrels, and shootable 3D power-ups (<strong>🛡 Shield · 💥 EMP Clear · ⚡ Overclock</strong>).
                 </p>
 
                 <div class="field-group">
-                  <label>DIFFICULTY TIER (GROUND / AIR CONCURRENT CAPS)</label>
+                  <label>DIFFICULTY TIER (MULTIPLIER · SCORE CAP · GROUND/AIR CAPS)</label>
                   <div class="diff-grid">
                     <button class="diff-btn active diff-rookie" data-diff="rookie">
-                      <div class="diff-head"><strong>🟢 ROOKIE</strong><span>1.0x PTS</span></div>
+                      <div class="diff-head"><strong>🟢 ROOKIE</strong><span>1.0x · CAP 12K</span></div>
                       <small>Ground ≤3 · Air ≤1 · 150 HP · Auto-Heal & Aim Assist</small>
                     </button>
                     <button class="diff-btn diff-veteran" data-diff="veteran">
-                      <div class="diff-head"><strong>🔵 VETERAN</strong><span>1.35x PTS</span></div>
+                      <div class="diff-head"><strong>🔵 VETERAN</strong><span>1.2x · CAP 25K</span></div>
                       <small>Ground ≤5 · Air ≤2 · 100 HP · Balanced Esports</small>
                     </button>
                     <button class="diff-btn diff-nightmare" data-diff="nightmare">
-                      <div class="diff-head"><strong>🔴 NIGHTMARE</strong><span>2.0x PTS</span></div>
-                      <small>Ground ≤8 · Air ≤4 · Zero Assist · Hardcore Swarm</small>
+                      <div class="diff-head"><strong>🔴 NIGHTMARE</strong><span>1.5x · UNLIMITED</span></div>
+                      <small>Ground ≤8 · Air ≤4 · Zero Assist · No Score Cap!</small>
                     </button>
                   </div>
                 </div>
 
                 <div class="setup-row">
                   <div class="field-group">
-                    <label for="player-name-input">OPERATOR CALLSIGN</label>
+                    <label for="player-name-input">YOUR NAME OR STAGE ALIAS</label>
                     <div class="input-row">
-                      <input id="player-name-input" type="text" maxlength="14" value="${randomTag}" placeholder="ENTER TAG..." autocomplete="off" />
+                      <input id="player-name-input" type="text" maxlength="18" value="${randomTag}" placeholder="NAME / ALIAS..." autocomplete="off" />
                       <button class="btn btn-ghost" id="btn-random-tag" title="Random Callsign">🎲</button>
                     </div>
                   </div>
@@ -310,7 +326,7 @@ export class PlayStationView {
               </div>
               <label class="ops-toggle">
                 <input type="checkbox" id="chk-auto-attract" checked />
-                <span>Auto-start 3D AI Showcase after 30s idle</span>
+                <span>Auto-start Idle Champion Showcase after 30s</span>
               </label>
               <button class="btn btn-stage full" id="btn-ops-stage">📺 Launch Stage Monitor Window</button>
               <button class="btn btn-outline full" id="btn-ops-csv">⬇ Export Booth Scores (CSV)</button>
@@ -322,6 +338,14 @@ export class PlayStationView {
         </main>
       </div>
     `;
+  }
+
+  private refreshIdleChampionDisplay(): void {
+    const champ = this.store.getOverallChampion();
+    const nameEl = this.root.querySelector('#idle-champ-name');
+    const scoreEl = this.root.querySelector('#idle-champ-score');
+    if (nameEl) nameEl.textContent = champ ? champ.playerName : 'NO CHAMPION YET';
+    if (scoreEl) scoreEl.textContent = champ ? champ.score.toLocaleString() : '0';
   }
 
   private syncSensitivityInputs(val: number): void {
@@ -411,11 +435,13 @@ export class PlayStationView {
 
     window.addEventListener('keydown', (e) => {
       markActive();
-      if (e.shiftKey && e.key.toLowerCase() === 'a' && document.activeElement !== nameInput && !this.pointerLocked) {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+      if (e.shiftKey && e.key.toLowerCase() === 'a' && !this.pointerLocked) {
         this.toggleOps();
         return;
       }
-      if (document.activeElement === nameInput) return;
 
       this.engine.setKey(e.code, true);
       if (this.engine.state === 'playing' && !this.engine.isAttractMode) {
@@ -433,7 +459,6 @@ export class PlayStationView {
       this.engine.setKey(e.code, false);
     });
 
-    // Difficulty tier buttons
     this.root.querySelectorAll<HTMLButtonElement>('.diff-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         markActive();
@@ -443,7 +468,6 @@ export class PlayStationView {
       });
     });
 
-    // Mode selection
     this.root.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         markActive();
@@ -454,7 +478,6 @@ export class PlayStationView {
       });
     });
 
-    // Sensitivity sliders
     const onSensChange = (ev: Event) => {
       const val = Number((ev.target as HTMLInputElement).value);
       if (!Number.isNaN(val)) {
@@ -532,11 +555,13 @@ export class PlayStationView {
     this.root.querySelector('#btn-ops-seed')?.addEventListener('click', () => {
       this.store.resetToDemoSeed();
       this.renderMiniLeaderboard();
+      this.refreshIdleChampionDisplay();
       this.broadcastLeaderboard();
     });
     this.root.querySelector('#btn-ops-clear')?.addEventListener('click', () => {
       this.store.clearAll();
       this.renderMiniLeaderboard();
+      this.refreshIdleChampionDisplay();
       this.broadcastLeaderboard();
     });
     this.root.querySelector('#btn-ops-abort')?.addEventListener('click', () => {
@@ -594,7 +619,7 @@ export class PlayStationView {
     sEl.textContent = sub;
     el.className = `fps-banner tone-${tone}`;
     window.clearTimeout(this.bannerTimer);
-    this.bannerTimer = window.setTimeout(() => el.classList.add('hidden'), 2000);
+    this.bannerTimer = window.setTimeout(() => el.classList.add('hidden'), 2200);
   }
 
   private pushKillFeed(text: string, headshot: boolean): void {
@@ -641,9 +666,7 @@ export class PlayStationView {
   }
 
   private enterAttractMode(): void {
-    const top = this.store.getTopScore('ops90');
-    const el = this.root.querySelector('#attract-top-score');
-    if (el) el.textContent = (top || 36450).toLocaleString();
+    this.refreshIdleChampionDisplay();
     this.engine.startMatch('C9_PRO_AI', 'ops90', 'veteran', true);
     this.syncOverlayVisibility();
   }
@@ -706,7 +729,7 @@ export class PlayStationView {
     `;
   }
 
-  private renderSummaryModal(summary: MatchSummary): void {
+  private renderSummaryModal(summary: MatchSummary, isOverallChamp: boolean): void {
     const el = this.root.querySelector('#summary-overlay');
     if (!el) return;
     const m = summary.metrics;
@@ -718,18 +741,35 @@ export class PlayStationView {
         <div class="summary-top">
           <div>
             <div class="kicker">${modeName} · ${diffCfg.label} (${diffCfg.scoreMult}x) · ${summary.survived ? 'EXTRACTION COMPLETE' : 'OPERATOR DOWN'}</div>
-            <h2 class="summary-player">${this.escapeHtml(summary.playerName)}</h2>
+            <h2 class="summary-player" id="summary-player-heading">${this.escapeHtml(summary.playerName)}</h2>
             <div class="tier-row">
               <span class="tier-badge tier-skyline-pro">${m.rank}</span>
               <span class="diff-chip diff-${summary.difficulty}">${diffCfg.label}</span>
               <span class="archetype-badge">${m.archetype}</span>
               ${m.bossDefeated ? `<span class="record-badge">🎯 BOSS ELIMINATED!</span>` : ''}
-              ${summary.isNewRecord ? `<span class="record-badge">🏆 NEW BOOTH #1!</span>` : ''}
+              ${summary.isNewRecord ? `<span class="record-badge">👑 NEW #1 RECORD!</span>` : ''}
+              ${summary.scoreCapped ? `<span class="archetype-badge">CAP ${diffCfg.scoreCap?.toLocaleString()} REACHED</span>` : ''}
             </div>
           </div>
           <div class="summary-score-box">
             <div class="score-big">${summary.score.toLocaleString()}</div>
             <div class="score-rank">BOOTH RANK <strong>#${summary.leaderboardRank}</strong></div>
+          </div>
+        </div>
+
+        <!-- Post-Match Name / Stage Alias Signature Box (Featured on Idle Screen if #1!) -->
+        <div class="alias-sign-box ${isOverallChamp || summary.isNewRecord ? 'champ-highlight' : ''}">
+          <div class="alias-label">
+            ${
+              isOverallChamp
+                ? '👑 NEW ALL-TIME BOOTH CHAMPION! ENTER YOUR NAME OR STAGE ALIAS FOR THE IDLE DISPLAY:'
+                : '✍ SIGN THE BOOTH LEADERBOARD WITH YOUR NAME OR STAGE ALIAS:'
+            }
+          </div>
+          <div class="alias-row">
+            <input id="summary-alias-input" type="text" maxlength="18" value="${this.escapeHtml(summary.playerName)}" placeholder="Enter your name or stage alias..." />
+            <button class="btn btn-primary" id="btn-save-alias">💾 SAVE TO LEADERBOARD</button>
+            <span class="alias-saved hidden" id="alias-saved-msg">✓ SAVED!</span>
           </div>
         </div>
 
@@ -753,15 +793,15 @@ export class PlayStationView {
                 <small>Slide: ${m.slideKills} · Airshot: ${m.airKills}</small>
               </div>
               <div class="stat-box">
-                <span>CLUTCH & BOSS</span>
-                <strong>${m.bossDefeated ? 'SLAIN' : `${m.aces} ACES`}</strong>
-                <small>Difficulty Multiplier: ${diffCfg.scoreMult}x</small>
+                <span>MULTIPLIER & CAP</span>
+                <strong>${diffCfg.scoreMult}x</strong>
+                <small>${diffCfg.scoreCap ? `Cap: ${diffCfg.scoreCap.toLocaleString()}` : 'NIGHTMARE · UNLIMITED'}</small>
               </div>
             </div>
 
             <div class="summary-actions">
               <button class="btn btn-primary btn-lg" id="btn-play-again">🎯 REDEPLOY (${diffCfg.label})</button>
-              <button class="btn btn-outline" id="btn-next-player">👤 NEXT PLAYER / CHANGE DIFFICULTY</button>
+              <button class="btn btn-outline" id="btn-next-player">👤 NEXT PLAYER / DIFFICULTY</button>
               <button class="btn btn-stage" id="btn-download-card">⬇ SAVE COMBAT CARD (PNG)</button>
             </div>
           </div>
@@ -771,10 +811,35 @@ export class PlayStationView {
 
     this.syncOverlayVisibility();
 
+    const aliasInput = el.querySelector<HTMLInputElement>('#summary-alias-input')!;
+    const savedMsg = el.querySelector('#alias-saved-msg')!;
+    const heading = el.querySelector('#summary-player-heading')!;
+
+    const saveAlias = () => {
+      const cleaned = aliasInput.value.trim().slice(0, 18);
+      if (!cleaned || !this.lastSummary) return;
+      this.store.updateEntryName(this.lastSummary.id, cleaned);
+      this.lastSummary = { ...this.lastSummary, playerName: cleaned };
+      heading.textContent = cleaned;
+      const lobbyInput = this.root.querySelector<HTMLInputElement>('#player-name-input');
+      if (lobbyInput) lobbyInput.value = cleaned;
+      this.renderMiniLeaderboard();
+      this.refreshIdleChampionDisplay();
+      this.broadcastLeaderboard();
+      savedMsg.classList.remove('hidden');
+      window.setTimeout(() => savedMsg.classList.add('hidden'), 2200);
+    };
+
+    el.querySelector('#btn-save-alias')?.addEventListener('click', saveAlias);
+    aliasInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') saveAlias();
+    });
+
     el.querySelector('#btn-play-again')?.addEventListener('click', () => {
       this.lastUserActivityAt = Date.now();
       this.audio.unlock();
-      this.engine.startMatch(summary.playerName, summary.mode, summary.difficulty, false);
+      const name = this.lastSummary?.playerName || summary.playerName;
+      this.engine.startMatch(name, summary.mode, summary.difficulty, false);
       this.syncOverlayVisibility();
       const canvas = this.root.querySelector<HTMLCanvasElement>('#arena-canvas');
       try {
@@ -817,7 +882,10 @@ export class PlayStationView {
     const capsEl = this.root.querySelector('#hud-caps');
     const fillEl = this.root.querySelector<HTMLElement>('#timer-fill');
 
-    if (scoreEl) scoreEl.textContent = t.score.toLocaleString();
+    if (scoreEl) {
+      const capped = t.scoreCap !== null && t.score >= t.scoreCap;
+      scoreEl.textContent = capped ? `${t.score.toLocaleString()} (CAP)` : t.score.toLocaleString();
+    }
     if (timeEl) {
       const rem =
         this.engine.state === 'lobby'
@@ -841,7 +909,6 @@ export class PlayStationView {
 
     if (this.engine.state !== 'playing') return;
 
-    // Dynamic crosshair bloom expansion
     const bloom = Math.round(this.engine.crosshairSpread * 12);
     const chT = this.root.querySelector<HTMLElement>('#ch-t');
     const chB = this.root.querySelector<HTMLElement>('#ch-b');
@@ -856,7 +923,8 @@ export class PlayStationView {
 
     const diffPill = this.root.querySelector('#fps-diff-pill');
     if (diffPill) {
-      diffPill.textContent = `${diffCfg.label} · ${diffCfg.scoreMult}x · G≤${diffCfg.maxGround} A≤${diffCfg.maxAir}`;
+      const capStr = diffCfg.scoreCap ? `CAP ${diffCfg.scoreCap / 1000}K` : 'UNLIMITED';
+      diffPill.textContent = `${diffCfg.label} · ${diffCfg.scoreMult}x · ${capStr}`;
       diffPill.className = `diff-pill-hud diff-${diffCfg.id}`;
     }
 
@@ -874,6 +942,16 @@ export class PlayStationView {
         if (pctEl) pctEl.textContent = `${t.bossHpPct}%`;
         if (bFill) bFill.style.width = `${t.bossHpPct}%`;
       }
+    }
+
+    // Over-Shield bar (visible when active!)
+    const osPanel = this.root.querySelector('#overshield-panel');
+    const osVal = this.root.querySelector('#fps-os-val');
+    const osFill = this.root.querySelector<HTMLElement>('#fps-os-fill');
+    if (osPanel && osVal && osFill) {
+      osPanel.classList.toggle('hidden', t.overShield <= 0);
+      osVal.textContent = `+${t.overShield}`;
+      osFill.style.width = `${Math.min(100, (t.overShield / Math.max(1, t.maxOverShield)) * 100)}%`;
     }
 
     const hpVal = this.root.querySelector('#fps-hp-val');
@@ -894,8 +972,13 @@ export class PlayStationView {
     const ammoEl = this.root.querySelector('#fps-ammo');
     const maxEl = this.root.querySelector('#fps-ammo-max');
     const relEl = this.root.querySelector('#fps-reload-tag');
-    if (ammoEl) ammoEl.textContent = String(t.ammo);
-    if (maxEl) maxEl.textContent = `/ ${WEAPONS[t.weaponId].magSize}`;
+    if (ammoEl) ammoEl.textContent = t.overclockLeftMs > 0 ? '∞' : String(t.ammo);
+    if (maxEl) {
+      maxEl.textContent =
+        t.overclockLeftMs > 0
+          ? `OVERCLOCK ${(t.overclockLeftMs / 1000).toFixed(1)}s`
+          : `/ ${WEAPONS[t.weaponId].magSize}`;
+    }
     relEl?.classList.toggle('hidden', !t.reloading);
 
     this.root.querySelectorAll<HTMLElement>('.w-slot').forEach((el) => {

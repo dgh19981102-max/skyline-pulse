@@ -167,17 +167,13 @@ export class StageMonitorView {
     const t = this.telemetry;
     const topScore = this.store.getTopScore(this.activeMode);
 
-    if (!t || t.state === 'lobby') {
+    if (!t || t.state === 'lobby' || t.isAttractMode) {
+      const champ = this.store.getOverallChampion();
       el.innerHTML = `
         <div class="stage-standby">
-          <div class="kicker">3D BOOTH STATION READY</div>
-          <h2>DROP IN & FRAG!</h2>
-          <p>60FPS WebGL 3D FPS. Hit crisp headshots, scope the Rail Sniper, and beat <strong>${topScore.toLocaleString()}</strong>.</p>
-          <div class="standby-pills">
-            <div>🎯 True 3D Headshot Hitboxes</div>
-            <div>⚡ Slide + Cyber Jump Pads + Bullet Time</div>
-            <div>🏆 Instant 1080×1350 Combat Card</div>
-          </div>
+          <div class="kicker">👑 CURRENT BOOTH CHAMPION</div>
+          <h2 style="color:#fbbf24;margin:14px 0 8px">${champ ? this.escapeHtml(champ.playerName) : 'UNCLAIMED'}</h2>
+          <div style="font-size:64px;font-weight:900;color:#38d6ff;line-height:1;font-variant-numeric:tabular-nums">${champ ? champ.score.toLocaleString() : '0'}</div>
         </div>
       `;
       return;

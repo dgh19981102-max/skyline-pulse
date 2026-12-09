@@ -1,7 +1,7 @@
 import type { GameMode, LeaderboardEntry, MatchSummary } from '../types';
 
-const STORAGE_KEY = 'skyline_ops_fps_leaderboard_v4';
-const META_KEY = 'skyline_ops_fps_meta_v4';
+const STORAGE_KEY = 'skyline_ops_fps_leaderboard_v5';
+const META_KEY = 'skyline_ops_fps_meta_v5';
 
 interface BoothMeta {
   totalMatchesToday: number;
@@ -21,7 +21,7 @@ export function createDemoSeedEntries(): LeaderboardEntry[] {
       playerName: 'C9_TENZ_AI',
       mode: 'ops90',
       difficulty: 'nightmare',
-      score: 36_450,
+      score: 32_450,
       kills: 54,
       headshotPct: 69,
       accuracyPct: 65,
@@ -36,7 +36,7 @@ export function createDemoSeedEntries(): LeaderboardEntry[] {
       playerName: 'SKY_VORTEX',
       mode: 'ops90',
       difficulty: 'veteran',
-      score: 24_900,
+      score: 23_800,
       kills: 42,
       headshotPct: 61,
       accuracyPct: 58,
@@ -66,7 +66,7 @@ export function createDemoSeedEntries(): LeaderboardEntry[] {
       playerName: 'NOVA_ROOKIE',
       mode: 'ops90',
       difficulty: 'rookie',
-      score: 14_280,
+      score: 11_480,
       kills: 31,
       headshotPct: 64,
       accuracyPct: 61,
@@ -81,7 +81,7 @@ export function createDemoSeedEntries(): LeaderboardEntry[] {
       playerName: 'RIDER_OPS',
       mode: 'blitz45',
       difficulty: 'nightmare',
-      score: 18_400,
+      score: 19_400,
       kills: 28,
       headshotPct: 64,
       accuracyPct: 60,
@@ -164,6 +164,13 @@ export class LeaderboardStore {
     return this.getAllEntries().filter((e) => e.mode === mode);
   }
 
+  /** Returns the single all-time booth champion (highest score + name) for idle display */
+  getOverallChampion(): { playerName: string; score: number } | null {
+    const all = this.getAllEntries();
+    if (all.length === 0) return null;
+    return { playerName: all[0].playerName, score: all[0].score };
+  }
+
   getTopScore(mode: GameMode): number {
     const list = this.getEntriesByMode(mode);
     return list.length > 0 ? list[0].score : 0;
@@ -226,6 +233,19 @@ export class LeaderboardStore {
     const modeList = trimmed.filter((e) => e.mode === summary.mode);
     const rank = Math.max(1, modeList.findIndex((e) => e.id === entry.id) + 1);
     return { entry, rank, entries: trimmed };
+  }
+
+  /** Allows a player who just set a record / high score to sign their stage name onto the leaderboard */
+  updateEntryName(entryId: string, newName: string): LeaderboardEntry[] {
+    const cleaned = newName.trim().slice(0, 18);
+    if (!cleaned) return this.getAllEntries();
+    const all = this.getAllEntries();
+    const target = all.find((e) => e.id === entryId);
+    if (target) {
+      target.playerName = cleaned;
+      this.saveEntries(all);
+    }
+    return all;
   }
 
   clearAll(): void {

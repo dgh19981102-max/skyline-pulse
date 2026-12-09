@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SynthAudioEngine } from '../audio/SynthAudioEngine';
 import {
+  applyScoreWithCap,
   computeScoutMetrics,
   DIFFICULTIES,
   getModeDurationMs,
@@ -13,10 +14,11 @@ import type {
   GameMode,
   LiveTelemetryPayload,
   MatchSummary,
+  PowerUpKind,
   SessionState,
   WeaponId,
 } from '../types';
-import { buildArena, type ArenaData } from './ArenaBuilder';
+import { buildArena, sampleRampHeight, type ArenaData } from './ArenaBuilder';
 import { buildBotModel, type BotKind, type BuiltBotModel } from './EnemyModelFactory';
 import { WeaponViewModel } from './WeaponViewModel';
 
@@ -33,6 +35,32 @@ interface Bot3D {
   strafeDir: number;
   strafeTimer: number;
   walkPhase: number;
+}
+
+interface PowerUp3D {
+  id: string;
+  kind: PowerUpKind;
+  group: THREE.Group;
+  coreMesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
+  baseY: number;
+  lifeMs: number;
+}
+
+interface Barrel3D {
+  id: string;
+  spawnPos: THREE.Vector3;
+  group: THREE.Group;
+  hitMesh: THREE.Mesh;
+  alive: boolean;
+  respawnTimerMs: number;
+}
+
+interface BlastSphere3D {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  maxScale: number;
 }
 
 interface EnemyOrb3D {
@@ -79,20 +107,24 @@ export class FpsGameEngine {
   mouseSensitivity = 1.0;
 
   // Player physics & smooth recoil recovery
-  pos = new THREE.Vector3(0, 1.7, 17);
+  pos = new THREE.Vector3(0, 1.7, 25);
   vel = new THREE.Vector3();
   yaw = 0;
   pitch = 0;
   private recoilOffsetPitch = 0;
-  crosshairSpread = 0; // 0..1 dynamic bloom for UI
+  crosshairSpread = 0;
   eyeHeight = 1.7;
   grounded = true;
   slideTimerMs = 0;
   slideCooldownMs = 0;
   slideDir = new THREE.Vector3(0, 0, -1);
+  private speedPadSoundCdMs = 0;
 
   hp = 150;
   maxHp = 150;
+  overShield = 0;
+  maxOverShield = 75;
+  overclockLeftMs = 0;
   invulnMs = 0;
   private lastDamageAtMs = -10_000;
 
@@ -112,6 +144,7 @@ export class FpsGameEngine {
   // Match stats
   elapsedMs = 0;
   score = 0;
+  private scoreCapNotified = false;
   kills = 0;
   headshots = 0;
   shotsFired = 0;
@@ -128,6 +161,7 @@ export class FpsGameEngine {
   private rapidKillCount = 0;
   private rapidKillTimerMs = 0;
   private nextSpawnAt = 300;
+  private nextPowerUpAt = 6_500;
   private lastTelemetryAt = 0;
   private lastIntensityAt = 0;
   private intensityBucket = 0;
@@ -136,6 +170,9 @@ export class FpsGameEngine {
   private idSeq = 0;
 
   private bots: Bot3D[] = [];
+  private powerUps: PowerUp3D[] = [];
+  private barrels: Barrel3D[] = [];
+  private blastSpheres: BlastSphere3D[] = [];
   private enemyOrbs: EnemyOrb3D[] = [];
   private tracers: Tracer3D[] = [];
   private debris: Debris3D[] = [];
@@ -169,14 +206,60 @@ export class FpsGameEngine {
     this.renderer.toneMappingExposure = 1.18;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(78, 16 / 9, 0.08, 180);
+    this.camera = new THREE.PerspectiveCamera(78, 16 / 9, 0.08, 220);
     this.scene.add(this.camera);
 
     this.arena = buildArena(this.scene);
     this.viewModel = new WeaponViewModel(this.camera);
+    this.initBarrels();
 
     this.resize(canvas.clientWidth || 1280, canvas.clientHeight || 720);
     this.updateCameraTransform();
+  }
+
+  private initBarrels(): void {
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      emissive: 0x450a0a,
+      metalness: 0.65,
+      roughness: 0.35,
+    });
+    const bandMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+
+    for (const sp of this.arena.barrelSpawns) {
+      const id = `barrel_${++this.idSeq}`;
+      const group = new THREE.Group();
+      group.position.copy(sp);
+
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.48, 14), bodyMat);
+      cyl.position.y = 0.74;
+      cyl.userData = { barrelId: id };
+      const band1 = new THREE.Mesh(new THREE.CylinderGeometry(0.59, 0.59, 0.16, 14), bandMat);
+      band1.position.y = 0.42;
+      const band2 = new THREE.Mesh(new THREE.CylinderGeometry(0.59, 0.59, 0.16, 14), bandMat);
+      band2.position.y = 1.08;
+      const capGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 12), bandMat);
+      capGlow.position.y = 1.5;
+
+      group.add(cyl, band1, band2, capGlow);
+      this.scene.add(group);
+      this.barrels.push({
+        id,
+        spawnPos: sp.clone(),
+        group,
+        hitMesh: cyl,
+        alive: true,
+        respawnTimerMs: 0,
+      });
+    }
+  }
+
+  private resetBarrels(): void {
+    for (const b of this.barrels) {
+      b.alive = true;
+      b.respawnTimerMs = 0;
+      b.group.visible = true;
+    }
   }
 
   getDiffConfig(): DifficultyConfig {
@@ -250,8 +333,8 @@ export class FpsGameEngine {
     }
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.slideDir.copy(fwd);
-    this.slideTimerMs = 460;
-    this.slideCooldownMs = 850;
+    this.slideTimerMs = 480;
+    this.slideCooldownMs = 820;
     if (!this.isAttractMode) this.audio.playSlide();
   }
 
@@ -264,6 +347,20 @@ export class FpsGameEngine {
     if (!this.isAttractMode) this.audio.playBulletTime();
   }
 
+  private addScore(delta: number): void {
+    const cap = this.getDiffConfig().scoreCap;
+    const prev = this.score;
+    this.score = applyScoreWithCap(this.score, delta, cap);
+    if (cap !== null && prev < cap && this.score >= cap && !this.scoreCapNotified) {
+      this.scoreCapNotified = true;
+      this.hooks.onBanner?.(
+        `🏁 ${this.getDiffConfig().label} CAP REACHED (${cap.toLocaleString()})`,
+        'PLAY NIGHTMARE FOR UNLIMITED SCORE & #1 CROWN!',
+        'gold'
+      );
+    }
+  }
+
   startMatch(
     playerName: string,
     mode: GameMode,
@@ -271,14 +368,15 @@ export class FpsGameEngine {
     attract = false
   ): void {
     this.clearWorldEntities();
-    this.playerName = playerName.trim().toUpperCase().slice(0, 14) || 'SKY_OP';
+    this.resetBarrels();
+    this.playerName = playerName.trim().slice(0, 18) || 'SKY_OP';
     this.mode = mode;
     this.difficulty = difficulty;
     this.isAttractMode = attract;
     this.state = 'playing';
 
     const cfg = this.getDiffConfig();
-    this.pos.set(0, 1.7, 17);
+    this.pos.set(0, 1.7, 25);
     this.vel.set(0, 0, 0);
     this.yaw = 0;
     this.pitch = 0;
@@ -291,6 +389,9 @@ export class FpsGameEngine {
 
     this.hp = cfg.playerMaxHp;
     this.maxHp = cfg.playerMaxHp;
+    this.overShield = 0;
+    this.maxOverShield = Math.round(cfg.playerMaxHp * 0.5);
+    this.overclockLeftMs = 0;
     this.invulnMs = 0;
     this.lastDamageAtMs = -10_000;
 
@@ -312,6 +413,7 @@ export class FpsGameEngine {
 
     this.elapsedMs = 0;
     this.score = 0;
+    this.scoreCapNotified = false;
     this.kills = 0;
     this.headshots = 0;
     this.shotsFired = 0;
@@ -327,11 +429,14 @@ export class FpsGameEngine {
     this.rapidKillCount = 0;
     this.rapidKillTimerMs = 0;
     this.nextSpawnAt = 300;
+    this.nextPowerUpAt = 5_000;
     this.recentIntensity = [];
     this.intensityBucket = 0;
     this.lastEvent = undefined;
 
     this.spawnWave();
+    // Spawn 1 starter random tactical power-up right away so player sees the glowing beam immediately!
+    this.spawnRandomPowerUp();
     this.emitTelemetry(true);
   }
 
@@ -340,9 +445,10 @@ export class FpsGameEngine {
     this.state = 'lobby';
     this.clearKeys();
     this.clearWorldEntities();
-    this.pos.set(0, 4.2, 18);
+    this.resetBarrels();
+    this.pos.set(0, 6.5, 26);
     this.yaw = 0;
-    this.pitch = -0.14;
+    this.pitch = -0.18;
     this.recoilOffsetPitch = 0;
     this.emitTelemetry(true);
   }
@@ -350,6 +456,10 @@ export class FpsGameEngine {
   private clearWorldEntities(): void {
     for (const b of this.bots) this.scene.remove(b.model.group);
     this.bots = [];
+    for (const pu of this.powerUps) this.scene.remove(pu.group);
+    this.powerUps = [];
+    for (const bs of this.blastSpheres) this.scene.remove(bs.mesh);
+    this.blastSpheres = [];
     for (const o of this.enemyOrbs) this.scene.remove(o.mesh);
     this.enemyOrbs = [];
     for (const t of this.tracers) this.scene.remove(t.line);
@@ -377,10 +487,6 @@ export class FpsGameEngine {
     return this.bots.find((b) => b.kind === 'boss');
   }
 
-  /**
-   * Gentle headshot magnetism for ROOKIE / VETERAN (disabled on NIGHTMARE):
-   * nudges single-bullet ray slightly toward a visible enemy's head when already very close.
-   */
   private applyGentleAimAssist(baseDir: THREE.Vector3, maxAngleRad: number): THREE.Vector3 {
     if (maxAngleRad <= 0 || this.bots.length === 0) return baseDir;
     let bestDir: THREE.Vector3 | null = null;
@@ -405,29 +511,32 @@ export class FpsGameEngine {
     if (this.fireCdMs > 0 || this.reloadLeftMs > 0) return;
 
     const spec = WEAPONS[this.weaponId];
-    if (this.ammo[this.weaponId] <= 0) {
+    const isOverclocked = this.overclockLeftMs > 0;
+    if (!isOverclocked && this.ammo[this.weaponId] <= 0) {
       if (!this.isAttractMode) this.audio.playEmpty();
       this.triggerReload();
       return;
     }
 
     const diff = this.getDiffConfig();
-    this.ammo[this.weaponId] -= 1;
-    this.fireCdMs = spec.fireRateMs;
+    if (!isOverclocked) {
+      this.ammo[this.weaponId] -= 1;
+    }
+    this.fireCdMs = isOverclocked ? Math.round(spec.fireRateMs / 1.35) : spec.fireRateMs;
     this.shotsFired += 1;
 
-    // Self-recovering recoil impulse + tactile crosshair bloom
     const kick = spec.recoilKick * (this.adsHeld ? 0.6 : 1.0);
     this.recoilOffsetPitch = Math.min(0.11, this.recoilOffsetPitch + kick);
     this.crosshairSpread = Math.min(1, this.crosshairSpread + (spec.id === 'pulse12' ? 0.75 : 0.35));
     this.screenShake = Math.max(this.screenShake, kick * 2.8);
-    this.viewModel.triggerFire(kick, spec.tracerColor);
+    this.viewModel.triggerFire(kick, isOverclocked ? 0xfbbf24 : spec.tracerColor);
     if (!this.isAttractMode) this.audio.playShot(this.weaponId);
 
+    // Shootable objects: walls + bots + explosive barrels + glowing power-ups (shoot to activate!)
     const targets: THREE.Object3D[] = [...this.arena.worldMeshes];
-    for (const b of this.bots) {
-      targets.push(...b.model.hitMeshes);
-    }
+    for (const b of this.bots) targets.push(...b.model.hitMeshes);
+    for (const br of this.barrels) if (br.alive) targets.push(br.hitMesh);
+    for (const pu of this.powerUps) targets.push(pu.hitMesh);
 
     const muzzleWorld = new THREE.Vector3(
       this.adsHeld ? 0 : 0.22,
@@ -455,14 +564,42 @@ export class FpsGameEngine {
       }
 
       this.raycaster.set(this.camera.position, dir);
-      this.raycaster.far = 95;
+      this.raycaster.far = 110;
       const hits = this.raycaster.intersectObjects(targets, false);
 
-      let endPoint = this.camera.position.clone().addScaledVector(dir, 70);
+      let endPoint = this.camera.position.clone().addScaledVector(dir, 85);
       const hitBotIds = new Set<string>();
 
       for (const h of hits) {
-        const ud = h.object.userData as { botId?: string; zone?: 'head' | 'body' };
+        const ud = h.object.userData as {
+          botId?: string;
+          zone?: 'head' | 'body';
+          barrelId?: string;
+          powerUpId?: string;
+        };
+
+        // Shootable Explosive Cyber Barrel!
+        if (ud.barrelId) {
+          endPoint = h.point.clone();
+          const barrel = this.barrels.find((br) => br.id === ud.barrelId && br.alive);
+          if (barrel) {
+            this.detonateBarrel(barrel);
+            anyHit = true;
+          }
+          break;
+        }
+
+        // Shootable Remote Power-Up Activation!
+        if (ud.powerUpId) {
+          endPoint = h.point.clone();
+          const pu = this.powerUps.find((x) => x.id === ud.powerUpId);
+          if (pu) {
+            this.collectPowerUp(pu);
+            anyHit = true;
+          }
+          break;
+        }
+
         if (!ud.botId) {
           endPoint = h.point.clone();
           this.spawnImpactSparks(endPoint, 0x7dd3fc, 4);
@@ -482,7 +619,6 @@ export class FpsGameEngine {
         totalDmg += dmg;
         if (bot.kind === 'boss') this.bossDamageDealt += dmg;
 
-        // Show & update overhead 3D HP bar
         bot.model.hpBarGroup.visible = bot.hp > 0 && bot.hp < bot.maxHp;
         bot.model.hpBarFill.scale.x = Math.max(0.01, bot.hp / bot.maxHp);
 
@@ -498,7 +634,12 @@ export class FpsGameEngine {
         if (!spec.piercing) break;
       }
 
-      this.spawnTracer(muzzleWorld, endPoint, spec.tracerColor, spec.id === 'operator' ? 0.24 : 0.1);
+      this.spawnTracer(
+        muzzleWorld,
+        endPoint,
+        isOverclocked ? 0xfbbf24 : spec.tracerColor,
+        spec.id === 'operator' ? 0.24 : 0.1
+      );
     }
 
     if (anyHit) {
@@ -507,9 +648,197 @@ export class FpsGameEngine {
       if (!this.isAttractMode) this.audio.playHitMarker(anyHeadshot);
     }
 
-    if (this.ammo[this.weaponId] === 0) {
+    if (!isOverclocked && this.ammo[this.weaponId] === 0) {
       this.triggerReload();
     }
+  }
+
+  private detonateBarrel(barrel: Barrel3D): void {
+    barrel.alive = false;
+    barrel.group.visible = false;
+    barrel.respawnTimerMs = 14_000;
+
+    const center = barrel.spawnPos.clone().add(new THREE.Vector3(0, 0.9, 0));
+    this.screenShake = Math.max(this.screenShake, 0.48);
+    this.spawnBlastSphere(center, 0xf97316, 9.5, 0.36);
+    this.spawnShatterDebris(center, 0xf97316, 22);
+    if (!this.isAttractMode) this.audio.playBarrelBlast();
+
+    // Damage all bots within 9.5m blast radius!
+    const targets = [...this.bots];
+    let blastKills = 0;
+    for (const bot of targets) {
+      const dist = bot.model.group.position.distanceTo(center);
+      if (dist <= 9.5) {
+        const dmg = bot.kind === 'boss' ? 180 : 220;
+        bot.hp -= dmg;
+        bot.hitFlashMs = 160;
+        if (bot.kind === 'boss') this.bossDamageDealt += dmg;
+        bot.model.hpBarGroup.visible = bot.hp > 0 && bot.hp < bot.maxHp;
+        bot.model.hpBarFill.scale.x = Math.max(0.01, bot.hp / bot.maxHp);
+        if (bot.hp <= 0) {
+          this.handleBotEliminated(bot, false);
+          blastKills += 1;
+        }
+      }
+    }
+
+    if (blastKills > 0) {
+      const bonus = Math.round(200 * blastKills * this.getDiffConfig().scoreMult);
+      this.addScore(bonus);
+      this.hooks.onBanner?.('💥 BARREL BLAST!', `${blastKills} HOSTILES VAPORIZED (+${bonus})`, 'gold');
+    } else {
+      this.hooks.onKillFeed?.('💥 CYBER BARREL DETONATED', false);
+    }
+  }
+
+  private spawnRandomPowerUp(): void {
+    if (this.powerUps.length >= 2) return;
+    const occupied = this.powerUps.map((p) => p.group.position);
+    const freeSpots = this.arena.powerUpSpawns.filter((sp) =>
+      occupied.every((o) => o.distanceTo(sp) > 3)
+    );
+    if (freeSpots.length === 0) return;
+
+    const sp = freeSpots[Math.floor(Math.random() * freeSpots.length)].clone();
+    const kinds: PowerUpKind[] = ['shield', 'emp', 'overclock'];
+    const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    const id = `pu_${++this.idSeq}`;
+
+    const colorHex = kind === 'shield' ? 0x38d6ff : kind === 'emp' ? 0xc084fc : 0xfbbf24;
+    const group = new THREE.Group();
+    group.position.set(sp.x, sp.y + 1.25, sp.z);
+
+    // Tall semi-transparent beacon beam so player can spot power-ups across the 66m arena!
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.45, 7.5, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+      })
+    );
+    beam.position.y = 2.6;
+    group.add(beam);
+
+    // Glowing floor ring
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.6, 1.05, 20),
+      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = -1.2;
+    group.add(ring);
+
+    // Distinct 3D spinning crystal core
+    const geo =
+      kind === 'shield'
+        ? new THREE.OctahedronGeometry(0.58, 0)
+        : kind === 'emp'
+          ? new THREE.IcosahedronGeometry(0.56, 0)
+          : new THREE.BoxGeometry(0.7, 0.7, 0.7);
+    const coreMesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: colorHex })
+    );
+    group.add(coreMesh);
+
+    // Generous invisible hitbox for shooting power-ups from afar!
+    const hitMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.95, 10, 10),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitMesh.userData = { powerUpId: id };
+    group.add(hitMesh);
+
+    this.scene.add(group);
+    this.powerUps.push({
+      id,
+      kind,
+      group,
+      coreMesh,
+      hitMesh,
+      baseY: sp.y + 1.25,
+      lifeMs: 18_000,
+    });
+  }
+
+  private collectPowerUp(pu: PowerUp3D): void {
+    const idx = this.powerUps.findIndex((x) => x.id === pu.id);
+    if (idx === -1) return;
+    this.powerUps.splice(idx, 1);
+    const pos = pu.group.position.clone();
+    this.scene.remove(pu.group);
+
+    if (!this.isAttractMode) this.audio.playPowerUp(pu.kind);
+
+    if (pu.kind === 'shield') {
+      // Percentage HP heal (+35%) + Over-Shield (+50% maxHp)
+      const healAmt = Math.round(this.maxHp * 0.35);
+      this.hp = Math.min(this.maxHp, this.hp + healAmt);
+      this.overShield = this.maxOverShield;
+      this.spawnShatterDebris(pos, 0x38d6ff, 14);
+      this.hooks.onBanner?.(
+        '🛡 AEGIS SHIELD ACTIVATED!',
+        `+35% HP & +50% OVER-SHIELD (${this.overShield})`,
+        'sky'
+      );
+      this.hooks.onKillFeed?.('🛡 AEGIS SHIELD +50% OVER-SHIELD', false);
+    } else if (pu.kind === 'emp') {
+      // Full-Screen EMP Clear! Vaporizes all regular bots + clears enemy orbs + chunks Boss!
+      this.screenShake = 0.6;
+      this.spawnBlastSphere(this.pos.clone(), 0x38d6ff, 44, 0.55);
+
+      for (const o of this.enemyOrbs) this.scene.remove(o.mesh);
+      this.enemyOrbs = [];
+
+      const snapshot = [...this.bots];
+      let cleared = 0;
+      for (const bot of snapshot) {
+        if (bot.kind === 'boss') {
+          const dmg = 240;
+          bot.hp -= dmg;
+          bot.hitFlashMs = 220;
+          this.bossDamageDealt += dmg;
+          bot.model.hpBarGroup.visible = bot.hp > 0;
+          bot.model.hpBarFill.scale.x = Math.max(0.01, bot.hp / bot.maxHp);
+          if (bot.hp <= 0) {
+            this.handleBotEliminated(bot, false);
+            cleared += 1;
+          }
+        } else {
+          this.handleBotEliminated(bot, false);
+          cleared += 1;
+        }
+      }
+      this.hooks.onBanner?.('💥 EMP NOVA SCREEN CLEAR!', `${cleared} HOSTILES & ALL PROJECTILES WIPED!`, 'gold');
+      this.lastEvent = { text: `${this.playerName} TRIGGERED EMP SCREEN CLEAR!`, tone: 'gold', at: Date.now() };
+    } else {
+      // Overclock Core: 6s infinite ammo + 1.35x fire rate + 50% Bullet Time
+      this.overclockLeftMs = 6_000;
+      this.ammo[this.weaponId] = WEAPONS[this.weaponId].magSize;
+      this.reloadLeftMs = 0;
+      this.bulletTimeCharge = Math.min(100, this.bulletTimeCharge + 50);
+      this.spawnShatterDebris(pos, 0xfbbf24, 16);
+      this.hooks.onBanner?.('⚡ OVERCLOCK CORE!', '6s INFINITE AMMO · +35% FIRE RATE · +50% BULLET TIME', 'gold');
+      this.hooks.onKillFeed?.('⚡ OVERCLOCK CORE ACTIVATED', true);
+    }
+  }
+
+  private spawnBlastSphere(center: THREE.Vector3, colorHex: number, maxScale: number, maxLife: number): void {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 20, 14),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.45,
+        wireframe: true,
+      })
+    );
+    mesh.position.copy(center);
+    this.scene.add(mesh);
+    this.blastSpheres.push({ mesh, life: maxLife, maxLife, maxScale });
   }
 
   private handleBotEliminated(bot: Bot3D, isHeadshot: boolean): void {
@@ -541,9 +870,8 @@ export class FpsGameEngine {
     const pts = Math.round(
       (base * hsBonus * getStreakMultiplier(this.streak) + styleBonus) * diff.scoreMult
     );
-    this.score += pts;
+    this.addScore(pts);
 
-    // Charge Bullet Time & difficulty-scaled kill/headshot shield heal!
     this.bulletTimeCharge = Math.min(100, this.bulletTimeCharge + (isHeadshot ? 17 : 10));
     const heal = isHeadshot ? diff.headshotHealHp : diff.killHealHp;
     if (heal > 0 && this.hp < this.maxHp) {
@@ -576,7 +904,7 @@ export class FpsGameEngine {
         this.rapidKillCount === 5 ? '🔥 ACE!! (5K)' : this.rapidKillCount === 4 ? 'QUADRA KILL!' : 'TRIPLE KILL!';
       if (this.rapidKillCount === 5) this.aces += 1;
       const bonus = Math.round(this.rapidKillCount * 220 * diff.scoreMult);
-      this.score += bonus;
+      this.addScore(bonus);
       this.hooks.onBanner?.(label, `+${bonus} MULTIKILL BONUS`, this.rapidKillCount >= 5 ? 'gold' : 'sky');
       this.lastEvent = { text: `${this.playerName} HIT ${label}`, tone: 'gold', at: Date.now() };
       if (!this.isAttractMode && this.rapidKillCount >= 5) this.audio.playAce();
@@ -588,9 +916,9 @@ export class FpsGameEngine {
     const rawSec = rawDt / 1000;
 
     if (this.state === 'lobby') {
-      const t = performance.now() * 0.00025;
-      this.camera.position.set(Math.cos(t) * 19, 8.2, Math.sin(t) * 19);
-      this.camera.lookAt(0, 2.2, -2);
+      const t = performance.now() * 0.00022;
+      this.camera.position.set(Math.cos(t) * 26, 10.5, Math.sin(t) * 26);
+      this.camera.lookAt(0, 2.5, -2);
       this.viewModel.root.visible = false;
       this.renderer.render(this.scene, this.camera);
       return;
@@ -605,6 +933,7 @@ export class FpsGameEngine {
     const diff = this.getDiffConfig();
     const worldScale = this.bulletTimeLeftMs > 0 ? 0.35 : 1.0;
     if (this.bulletTimeLeftMs > 0) this.bulletTimeLeftMs = Math.max(0, this.bulletTimeLeftMs - rawDt);
+    if (this.overclockLeftMs > 0) this.overclockLeftMs = Math.max(0, this.overclockLeftMs - rawDt);
 
     const worldDt = rawDt * worldScale;
     const worldSec = worldDt / 1000;
@@ -613,14 +942,13 @@ export class FpsGameEngine {
     this.fireCdMs = Math.max(0, this.fireCdMs - rawDt);
     this.invulnMs = Math.max(0, this.invulnMs - rawDt);
     this.slideCooldownMs = Math.max(0, this.slideCooldownMs - rawDt);
+    this.speedPadSoundCdMs = Math.max(0, this.speedPadSoundCdMs - rawDt);
     this.screenShake = Math.max(0, this.screenShake - rawSec * 2.8);
 
-    // Smooth recoil & crosshair recovery
     this.recoilOffsetPitch *= Math.max(0, 1 - rawSec * 12);
     if (this.recoilOffsetPitch < 0.0005) this.recoilOffsetPitch = 0;
     this.crosshairSpread = Math.max(0, this.crosshairSpread - rawSec * 3.8);
 
-    // Out-of-combat shield regen on Rookie & Veteran
     if (
       diff.shieldRegenPerSec > 0 &&
       this.hp < this.maxHp &&
@@ -657,9 +985,9 @@ export class FpsGameEngine {
     const targetFov = this.adsHeld
       ? spec.adsFov
       : this.slideTimerMs > 0
-        ? 91
-        : this.bulletTimeLeftMs > 0
-          ? 84
+        ? 92
+        : this.overclockLeftMs > 0 || this.bulletTimeLeftMs > 0
+          ? 85
           : 78;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, rawSec * 14);
@@ -670,6 +998,14 @@ export class FpsGameEngine {
       this.spawnWave();
     }
 
+    // Spawn random 3D power-ups periodically
+    if (this.elapsedMs >= this.nextPowerUpAt) {
+      this.spawnRandomPowerUp();
+      this.nextPowerUpAt = this.elapsedMs + 11_500 + Math.random() * 3_500;
+    }
+
+    this.updatePowerUpsAndBarrels(rawDt, rawSec);
+    this.updateBlastSpheres(rawSec);
     this.updateBots(worldDt, worldSec);
     this.updateEnemyOrbs(worldSec);
     this.updateTracers(rawSec);
@@ -707,14 +1043,65 @@ export class FpsGameEngine {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private updatePowerUpsAndBarrels(dtMs: number, dtSec: number): void {
+    // Animate & check proximity pickup for 3D power-ups
+    const alivePu: PowerUp3D[] = [];
+    for (const pu of this.powerUps) {
+      pu.lifeMs -= dtMs;
+      if (pu.lifeMs <= 0) {
+        this.scene.remove(pu.group);
+        continue;
+      }
+      pu.coreMesh.rotation.y += dtSec * 2.6;
+      pu.coreMesh.rotation.x += dtSec * 1.4;
+      pu.group.position.y = pu.baseY + Math.sin(this.elapsedMs * 0.004 + pu.baseY) * 0.28;
+
+      if (!this.isAttractMode && pu.group.position.distanceTo(this.pos) < 2.2) {
+        this.collectPowerUp(pu);
+        continue;
+      }
+      alivePu.push(pu);
+    }
+    this.powerUps = alivePu;
+
+    // Barrel respawn timer
+    for (const b of this.barrels) {
+      if (!b.alive) {
+        b.respawnTimerMs -= dtMs;
+        if (b.respawnTimerMs <= 0) {
+          b.alive = true;
+          b.group.visible = true;
+        }
+      }
+    }
+  }
+
+  private updateBlastSpheres(dtSec: number): void {
+    const next: BlastSphere3D[] = [];
+    for (const bs of this.blastSpheres) {
+      bs.life -= dtSec;
+      if (bs.life <= 0) {
+        this.scene.remove(bs.mesh);
+        bs.mesh.geometry.dispose();
+        (bs.mesh.material as THREE.Material).dispose();
+        continue;
+      }
+      const p = 1 - bs.life / bs.maxLife;
+      bs.mesh.scale.setScalar(1 + p * bs.maxScale);
+      (bs.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.55;
+      next.push(bs);
+    }
+    this.blastSpheres = next;
+  }
+
   private updatePlayerMovement(dtSec: number, dtMs: number): void {
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
     if (this.slideTimerMs > 0) {
       this.slideTimerMs = Math.max(0, this.slideTimerMs - dtMs);
-      this.vel.x = this.slideDir.x * 15.2;
-      this.vel.z = this.slideDir.z * 15.2;
+      this.vel.x = this.slideDir.x * 16.0;
+      this.vel.z = this.slideDir.z * 16.0;
       this.eyeHeight += (0.95 - this.eyeHeight) * Math.min(1, dtSec * 16);
     } else {
       const move = new THREE.Vector3();
@@ -723,7 +1110,7 @@ export class FpsGameEngine {
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(right);
 
-      const maxSpd = this.adsHeld ? 5.8 : 9.6;
+      const maxSpd = this.adsHeld ? 6.0 : 10.2;
       if (move.lengthSq() > 0) {
         move.normalize().multiplyScalar(maxSpd);
         this.vel.x += (move.x - this.vel.x) * Math.min(1, dtSec * 15);
@@ -736,7 +1123,7 @@ export class FpsGameEngine {
     }
 
     if (this.keys.has('Space') && this.grounded) {
-      this.vel.y = 8.6;
+      this.vel.y = 8.9;
       this.grounded = false;
     }
 
@@ -761,7 +1148,11 @@ export class FpsGameEngine {
 
     const supportY = this.getSupportFloorY(this.pos.x, this.pos.z, footY, radius);
     this.pos.y += this.vel.y * dtSec;
-    if (this.pos.y - this.eyeHeight <= supportY) {
+    if (this.pos.y - this.eyeHeight <= supportY + 0.08 && this.vel.y <= 0.5) {
+      this.pos.y = supportY + this.eyeHeight;
+      this.vel.y = 0;
+      this.grounded = true;
+    } else if (this.pos.y - this.eyeHeight <= supportY) {
       this.pos.y = supportY + this.eyeHeight;
       this.vel.y = 0;
       this.grounded = true;
@@ -769,6 +1160,7 @@ export class FpsGameEngine {
       this.grounded = false;
     }
 
+    // Jump Pads
     for (const pad of this.arena.jumpPads) {
       if (this.grounded && Math.hypot(this.pos.x - pad.x, this.pos.z - pad.z) < pad.radius) {
         this.vel.y = pad.boostY;
@@ -776,12 +1168,35 @@ export class FpsGameEngine {
         if (!this.isAttractMode) this.audio.playJumpPad();
       }
     }
+
+    // Speed Boost Strips
+    if (this.grounded) {
+      for (const sp of this.arena.speedPads) {
+        if (
+          this.pos.x >= sp.minX &&
+          this.pos.x <= sp.maxX &&
+          this.pos.z >= sp.minZ &&
+          this.pos.z <= sp.maxZ
+        ) {
+          this.vel.x += sp.dirX * sp.boostSpeed * dtSec * 4;
+          this.vel.z += sp.dirZ * sp.boostSpeed * dtSec * 4;
+          if (!this.isAttractMode && this.speedPadSoundCdMs <= 0) {
+            this.speedPadSoundCdMs = 900;
+            this.audio.playBoostPad();
+          }
+        }
+      }
+    }
   }
 
   private collidesHorizontal(x: number, z: number, footY: number, r: number): boolean {
-    if (x < -22.8 || x > 22.8 || z < -22.8 || z > 22.8) return true;
+    const lim = this.arena.halfSize - 1.2;
+    if (x < -lim || x > lim || z < -lim || z > lim) return true;
+    const rampY = sampleRampHeight(this.arena.ramps, x, z);
+    const effectiveFootY = rampY !== null ? Math.max(footY, rampY + 0.25) : footY;
+
     for (const c of this.arena.colliders) {
-      if (footY >= c.maxY - 0.15 || footY + 1.8 <= c.minY) continue;
+      if (effectiveFootY >= c.maxY - 0.35 || effectiveFootY + 1.8 <= c.minY) continue;
       if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
         return true;
       }
@@ -791,9 +1206,13 @@ export class FpsGameEngine {
 
   private getSupportFloorY(x: number, z: number, footY: number, r: number): number {
     let best = 0;
+    const rampY = sampleRampHeight(this.arena.ramps, x, z);
+    if (rampY !== null && rampY <= footY + 1.0) {
+      best = Math.max(best, rampY);
+    }
     for (const c of this.arena.colliders) {
       if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
-        if (c.maxY <= footY + 0.85 && c.maxY > best) {
+        if (c.maxY <= footY + 0.9 && c.maxY > best) {
           best = c.maxY;
         }
       }
@@ -811,23 +1230,18 @@ export class FpsGameEngine {
     this.camera.rotation.z = this.slideTimerMs > 0 ? -0.055 : 0;
   }
 
-  /**
-   * Spawns ground & airborne enemies under STRICT separate concurrent caps
-   * defined by the active difficulty (e.g., Rookie: max 3 ground / max 1 air).
-   */
   private spawnWave(): void {
     const diff = this.getDiffConfig();
     const wave = this.getWave();
 
     if (wave === 3 && !this.bossSpawned) {
       this.bossSpawned = true;
-      this.spawnBot('boss', new THREE.Vector3(0, 5.2, -11));
+      this.spawnBot('boss', new THREE.Vector3(0, 6.2, -14));
       this.hooks.onBanner?.('⚠ APEX SENTINEL DEPLOYED', 'SHOOT THE PULSING GOLDEN CORE (2.5x CRIT)!', 'danger');
       this.lastEvent = { text: 'APEX SENTINEL 3D BOSS ENTERED!', tone: 'danger', at: Date.now() };
       if (!this.isAttractMode) this.audio.playBossSpawn();
     }
 
-    // 1. Independently enforce GROUND cap (striker + heavy)
     const groundAlive = this.getGroundCount();
     const groundRoom = Math.max(0, diff.maxGround - groundAlive);
     const groundBatch = Math.min(groundRoom, this.difficulty === 'nightmare' ? 3 : 2);
@@ -837,7 +1251,6 @@ export class FpsGameEngine {
       this.spawnBot(spawnHeavy ? 'heavy' : 'striker', sp);
     }
 
-    // 2. Independently enforce AIR cap (drone)
     const airAlive = this.getAirCount();
     const airRoom = Math.max(0, diff.maxAir - airAlive);
     const airBatch = Math.min(airRoom, this.difficulty === 'nightmare' ? 2 : 1);
@@ -850,11 +1263,12 @@ export class FpsGameEngine {
   }
 
   private pickFarSpawnPoint(): THREE.Vector3 {
-    const candidates = this.arena.spawnPoints.filter((sp) => sp.distanceTo(this.pos) > 12);
+    const candidates = this.arena.spawnPoints.filter((sp) => sp.distanceTo(this.pos) > 14);
     const list = candidates.length > 0 ? candidates : this.arena.spawnPoints;
     const sp = list[Math.floor(Math.random() * list.length)].clone();
-    sp.x = Math.max(-21, Math.min(21, sp.x + (Math.random() - 0.5) * 3.5));
-    sp.z = Math.max(-21, Math.min(21, sp.z + (Math.random() - 0.5) * 3.5));
+    const lim = this.arena.halfSize - 3;
+    sp.x = Math.max(-lim, Math.min(lim, sp.x + (Math.random() - 0.5) * 3.5));
+    sp.z = Math.max(-lim, Math.min(lim, sp.z + (Math.random() - 0.5) * 3.5));
     return sp;
   }
 
@@ -872,11 +1286,11 @@ export class FpsGameEngine {
       const baseBoss = this.mode === 'ops90' ? 920 : 620;
       hp = Math.round(baseBoss * diff.bossHpMult);
       speed = 3.1 * diff.enemySpeedMult;
-      hoverY = 5.2;
+      hoverY = 6.2;
     } else if (kind === 'drone') {
       hp = Math.round(72 * diff.enemyHpMult);
       speed = 5.0 * diff.enemySpeedMult;
-      hoverY = 4.3 + Math.random() * 2.2;
+      hoverY = 5.0 + Math.random() * 2.5;
       model.group.position.y = hoverY;
     } else if (kind === 'heavy') {
       hp = Math.round(205 * diff.enemyHpMult);
@@ -903,9 +1317,9 @@ export class FpsGameEngine {
   private updateBots(dtMs: number, dtSec: number): void {
     const pPos = this.pos;
     const diff = this.getDiffConfig();
+    const lim = this.arena.halfSize - 2.2;
 
     for (const b of this.bots) {
-      // Hit white flash across armor materials
       if (b.hitFlashMs > 0) {
         b.hitFlashMs -= dtMs;
         const flashHex = b.hitFlashMs > 0 ? 0x55ccff : b.kind === 'boss' ? 0x3b0718 : 0x0a1628;
@@ -914,12 +1328,10 @@ export class FpsGameEngine {
         }
       }
 
-      // Keep overhead HP bar facing player
       if (b.model.hpBarGroup.visible) {
         b.model.hpBarGroup.lookAt(this.camera.position);
       }
 
-      // Animate articulated model parts!
       const anim = b.model.animParts;
       if (anim.leftLeg && anim.rightLeg) {
         b.walkPhase += dtSec * (b.speed * 2.1);
@@ -936,13 +1348,8 @@ export class FpsGameEngine {
         anim.rings[1].rotation.z -= dtSec * 1.8;
         anim.rings[1].rotation.x += dtSec * 1.1;
       }
-      if (anim.pylons) {
-        anim.pylons.rotation.y += dtSec * 1.1;
-      }
-      if (anim.core) {
-        const pulse = 1 + Math.sin(this.elapsedMs * 0.008) * 0.14;
-        anim.core.scale.setScalar(pulse);
-      }
+      if (anim.pylons) anim.pylons.rotation.y += dtSec * 1.1;
+      if (anim.core) anim.core.scale.setScalar(1 + Math.sin(this.elapsedMs * 0.008) * 0.14);
 
       const grp = b.model.group;
       const toPlayer = new THREE.Vector3(pPos.x - grp.position.x, 0, pPos.z - grp.position.z);
@@ -953,9 +1360,9 @@ export class FpsGameEngine {
 
       if (b.kind === 'boss') {
         const t = this.elapsedMs * 0.00085 * diff.enemySpeedMult;
-        grp.position.x += (Math.cos(t) * 11 - grp.position.x) * Math.min(1, dtSec * 1.8);
-        grp.position.z += (-8 + Math.sin(t * 1.35) * 6 - grp.position.z) * Math.min(1, dtSec * 1.8);
-        grp.position.y = b.hoverY + Math.sin(this.elapsedMs * 0.003) * 0.6;
+        grp.position.x += (Math.cos(t) * 14 - grp.position.x) * Math.min(1, dtSec * 1.8);
+        grp.position.z += (-10 + Math.sin(t * 1.35) * 8 - grp.position.z) * Math.min(1, dtSec * 1.8);
+        grp.position.y = b.hoverY + Math.sin(this.elapsedMs * 0.003) * 0.65;
 
         b.fireCdMs -= dtMs;
         if (b.fireCdMs <= 0) {
@@ -978,21 +1385,25 @@ export class FpsGameEngine {
       }
 
       const side = new THREE.Vector3(-toPlayer.z * b.strafeDir, 0, toPlayer.x * b.strafeDir);
-      const approach = dist > 12 ? 0.85 : dist < 6.5 ? -0.45 : 0.12;
+      const approach = dist > 14 ? 0.85 : dist < 7 ? -0.45 : 0.12;
       const move = toPlayer.multiplyScalar(approach).addScaledVector(side, 0.72).normalize();
 
-      const nx = Math.max(-21.5, Math.min(21.5, grp.position.x + move.x * b.speed * dtSec));
-      const nz = Math.max(-21.5, Math.min(21.5, grp.position.z + move.z * b.speed * dtSec));
+      const nx = Math.max(-lim, Math.min(lim, grp.position.x + move.x * b.speed * dtSec));
+      const nz = Math.max(-lim, Math.min(lim, grp.position.z + move.z * b.speed * dtSec));
       if (b.kind === 'drone' || !this.collidesHorizontal(nx, nz, grp.position.y, 0.65)) {
         grp.position.x = nx;
         grp.position.z = nz;
+        if (b.kind !== 'drone') {
+          const floorY = this.getSupportFloorY(nx, nz, grp.position.y, 0.65);
+          grp.position.y += (floorY - grp.position.y) * Math.min(1, dtSec * 10);
+        }
       }
       if (b.kind === 'drone') {
         grp.position.y = b.hoverY + Math.sin(this.elapsedMs * 0.0038 + grp.position.x) * 0.5;
       }
 
       b.fireCdMs -= dtMs;
-      if (b.fireCdMs <= 0 && dist < 34) {
+      if (b.fireCdMs <= 0 && dist < 44) {
         b.fireCdMs = (b.kind === 'heavy' ? 1_750 : 2_200 + Math.random() * 800) * diff.enemyFireIntervalMult;
         const origin = grp.position.clone().add(new THREE.Vector3(0, b.kind === 'drone' ? 0 : 1.38, 0));
         const aim = pPos.clone().sub(origin).normalize();
@@ -1005,12 +1416,13 @@ export class FpsGameEngine {
     const mesh = new THREE.Mesh(this.orbGeo, this.orbMat);
     mesh.position.copy(origin);
     this.scene.add(mesh);
-    this.enemyOrbs.push({ mesh, vel, life: 3.6 });
+    this.enemyOrbs.push({ mesh, vel, life: 4.0 });
   }
 
   private updateEnemyOrbs(dtSec: number): void {
     const alive: EnemyOrb3D[] = [];
     const dmg = this.getDiffConfig().enemyDamage;
+    const lim = this.arena.halfSize;
 
     for (const o of this.enemyOrbs) {
       o.life -= dtSec;
@@ -1018,8 +1430,8 @@ export class FpsGameEngine {
 
       if (
         o.life <= 0 ||
-        Math.abs(o.mesh.position.x) > 23.5 ||
-        Math.abs(o.mesh.position.z) > 23.5 ||
+        Math.abs(o.mesh.position.x) > lim ||
+        Math.abs(o.mesh.position.z) > lim ||
         o.mesh.position.y < 0.1
       ) {
         this.scene.remove(o.mesh);
@@ -1039,11 +1451,20 @@ export class FpsGameEngine {
 
   private damagePlayer(amount: number): void {
     if (this.isAttractMode) return;
-    this.hp = Math.max(0, this.hp - amount);
+    let remaining = amount;
+    if (this.overShield > 0) {
+      const absorbed = Math.min(this.overShield, remaining);
+      this.overShield -= absorbed;
+      remaining -= absorbed;
+    }
+    if (remaining > 0) {
+      this.hp = Math.max(0, this.hp - remaining);
+      this.streak = 0;
+    }
+
     this.invulnMs = this.difficulty === 'rookie' ? 650 : 420;
     this.lastDamageAtMs = this.elapsedMs;
-    this.streak = 0;
-    this.screenShake = Math.max(this.screenShake, 0.3);
+    this.screenShake = Math.max(this.screenShake, 0.28);
     this.hooks.onDamageFlash?.();
     this.audio.playDamage();
     if (this.hp <= 0) {
@@ -1142,9 +1563,9 @@ export class FpsGameEngine {
   private stepAttractFpsAI(dtSec: number): void {
     if (this.bulletTimeCharge >= 100) this.triggerBulletTime();
 
-    const t = this.elapsedMs * 0.00055;
-    const goalX = Math.cos(t) * 12;
-    const goalZ = Math.sin(t) * 12;
+    const t = this.elapsedMs * 0.0005;
+    const goalX = Math.cos(t) * 15;
+    const goalZ = Math.sin(t) * 15;
     this.pos.x += (goalX - this.pos.x) * Math.min(1, dtSec * 1.4);
     this.pos.z += (goalZ - this.pos.z) * Math.min(1, dtSec * 1.4);
 
@@ -1184,7 +1605,8 @@ export class FpsGameEngine {
     if (document.pointerLockElement) {
       document.exitPointerLock();
     }
-    if (survived) this.score += Math.round(1_000 * this.getDiffConfig().scoreMult);
+    const diff = this.getDiffConfig();
+    if (survived) this.addScore(Math.round(1_000 * diff.scoreMult));
 
     const metrics = computeScoutMetrics({
       mode: this.mode,
@@ -1210,6 +1632,7 @@ export class FpsGameEngine {
       mode: this.mode,
       difficulty: this.difficulty,
       score: this.score,
+      scoreCapped: diff.scoreCap !== null && this.score >= diff.scoreCap,
       timestamp: Date.now(),
       metrics,
       isNewRecord,
@@ -1224,6 +1647,7 @@ export class FpsGameEngine {
   getTelemetrySnapshot(): LiveTelemetryPayload {
     const boss = this.getActiveBoss();
     const spec = WEAPONS[this.weaponId];
+    const diff = this.getDiffConfig();
     const accuracyPct =
       this.shotsFired > 0 ? Math.min(100, Math.round((this.shotsHit / this.shotsFired) * 100)) : 100;
     const headshotPct =
@@ -1236,11 +1660,15 @@ export class FpsGameEngine {
       mode: this.mode,
       difficulty: this.difficulty,
       score: this.score,
+      scoreCap: diff.scoreCap,
       timeRemainingMs: this.getTimeRemainingMs(),
       totalDurationMs: this.getTotalDurationMs(),
       wave: this.getWave(),
       hp: Math.round(this.hp),
       maxHp: this.maxHp,
+      overShield: Math.round(this.overShield),
+      maxOverShield: this.maxOverShield,
+      overclockLeftMs: Math.round(this.overclockLeftMs),
       weaponName: spec.name,
       weaponId: this.weaponId,
       ammo: this.ammo[this.weaponId],

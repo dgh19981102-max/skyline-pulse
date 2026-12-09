@@ -4,6 +4,8 @@ export type DifficultyId = 'rookie' | 'veteran' | 'nightmare';
 
 export type WeaponId = 'vortex' | 'operator' | 'pulse12';
 
+export type PowerUpKind = 'shield' | 'emp' | 'overclock';
+
 export type SessionState = 'lobby' | 'playing' | 'summary';
 
 export type RankTier = 'RADIANT SKY' | 'IMMORTAL' | 'DIAMOND' | 'PLATINUM' | 'CONTENDER';
@@ -30,11 +32,12 @@ export interface DifficultyConfig {
   killHealHp: number;
   headshotHealHp: number;
   shieldRegenPerSec: number;
-  /** Generous headshot hitbox scale for approachable play */
   headHitboxScale: number;
-  /** Subtle angular headshot magnet in radians (0 on Nightmare) */
   aimAssistRad: number;
+  /** Exact score multiplier: 1.0x Rookie, 1.2x Veteran, 1.5x Nightmare */
   scoreMult: number;
+  /** Score cap for non-Nightmare modes; null means UNLIMITED */
+  scoreCap: number | null;
 }
 
 export interface WeaponSpec {
@@ -84,6 +87,7 @@ export interface MatchSummary {
   mode: GameMode;
   difficulty: DifficultyId;
   score: number;
+  scoreCapped: boolean;
   timestamp: number;
   metrics: ScoutMetrics;
   isNewRecord: boolean;
@@ -114,11 +118,15 @@ export interface LiveTelemetryPayload {
   mode: GameMode;
   difficulty: DifficultyId;
   score: number;
+  scoreCap: number | null;
   timeRemainingMs: number;
   totalDurationMs: number;
   wave: number;
   hp: number;
   maxHp: number;
+  overShield: number;
+  maxOverShield: number;
+  overclockLeftMs: number;
   weaponName: string;
   weaponId: WeaponId;
   ammo: number;

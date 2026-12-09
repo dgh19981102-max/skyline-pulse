@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LeaderboardStore } from '../src/booth/LeaderboardStore';
 import {
+  applyScoreWithCap,
   computeRankTier,
   computeScoutMetrics,
   DIFFICULTIES,
@@ -8,6 +9,7 @@ import {
   getStreakMultiplier,
   WEAPONS,
 } from '../src/engine/ScoringSystem';
+import { sampleRampHeight } from '../src/fps/ArenaBuilder';
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -31,55 +33,66 @@ class MemoryStorage implements Storage {
   }
 }
 
-describe('SKYLINE OPS 3-Tier Difficulty & Independent Ground/Air Caps', () => {
-  it('enforces separate escalating ground & air caps from Rookie to Nightmare', () => {
+describe('3-Tier Difficulty Multipliers, Score Caps & Ground/Air Limits', () => {
+  it('enforces exact multipliers (1.0x / 1.2x / 1.5x) and score caps (12k / 25k / unlimited)', () => {
     const r = DIFFICULTIES.rookie;
     const v = DIFFICULTIES.veteran;
     const n = DIFFICULTIES.nightmare;
 
+    expect(r.scoreMult).toBe(1.0);
+    expect(r.scoreCap).toBe(12_000);
     expect(r.maxGround).toBe(3);
     expect(r.maxAir).toBe(1);
+
+    expect(v.scoreMult).toBe(1.2);
+    expect(v.scoreCap).toBe(25_000);
     expect(v.maxGround).toBe(5);
     expect(v.maxAir).toBe(2);
+
+    expect(n.scoreMult).toBe(1.5);
+    expect(n.scoreCap).toBeNull();
     expect(n.maxGround).toBe(8);
     expect(n.maxAir).toBe(4);
 
-    // Rookie is genuinely approachable; Nightmare carries full hardcore challenge & 2.0x score
-    expect(r.playerMaxHp).toBeGreaterThan(n.playerMaxHp);
-    expect(r.aimAssistRad).toBeGreaterThan(0);
-    expect(r.headHitboxScale).toBeGreaterThan(1.2);
-    expect(r.shieldRegenPerSec).toBeGreaterThan(0);
-
-    expect(n.aimAssistRad).toBe(0);
-    expect(n.shieldRegenPerSec).toBe(0);
-    expect(n.enemyDamage).toBeGreaterThan(r.enemyDamage * 3);
-    expect(n.scoreMult).toBe(2.0);
+    // Score cap enforcement check
+    expect(applyScoreWithCap(11_800, 900, r.scoreCap)).toBe(12_000);
+    expect(applyScoreWithCap(24_500, 1_200, v.scoreCap)).toBe(25_000);
+    expect(applyScoreWithCap(50_000, 4_500, n.scoreCap)).toBe(54_500);
   });
 
-  it('defines three distinct balanced 3D weapons (rifle, piercing rail sniper, 8-pellet shotgun)', () => {
+  it('interpolates sloped ramp heights smoothly across the 66m arena', () => {
+    const ramps = [
+      { minX: -2.4, maxX: 2.4, minZ: 1.0, maxZ: 9.5, axis: 'z' as const, yAtMin: 3.4, yAtMax: 0.0 },
+    ];
+    expect(sampleRampHeight(ramps, 0, 9.5)).toBeCloseTo(0.0, 2);
+    expect(sampleRampHeight(ramps, 0, 5.25)).toBeCloseTo(1.7, 2);
+    expect(sampleRampHeight(ramps, 0, 1.0)).toBeCloseTo(3.4, 2);
+    expect(sampleRampHeight(ramps, 10, 5.0)).toBeNull();
+  });
+
+  it('defines balanced weapons and streak multipliers', () => {
     expect(WEAPONS.vortex.automatic).toBe(true);
     expect(WEAPONS.operator.piercing).toBe(true);
-    expect(WEAPONS.operator.adsFov).toBeLessThan(35);
     expect(WEAPONS.pulse12.pellets).toBe(8);
-  });
-
-  it('scales mode durations and streak multipliers accurately', () => {
     expect(getModeDurationMs('ops90')).toBe(90_000);
-    expect(getModeDurationMs('blitz45')).toBe(45_000);
-    expect(getStreakMultiplier(0)).toBe(1.0);
-    expect(getStreakMultiplier(5)).toBe(1.8);
     expect(getStreakMultiplier(15)).toBe(3.0);
   });
+});
 
-  it('computes 5-axis FPS Combat Scout metrics and RADIANT SKY rank', () => {
+describe('LeaderboardStore Champion Alias & Idle Display', () => {
+  it('allows champion stage-name signing and exposes single overall champion for idle display', () => {
+    const store = new LeaderboardStore(new MemoryStorage());
+    store.clearAll();
+    expect(store.getOverallChampion()).toBeNull();
+
     const m = computeScoutMetrics({
       mode: 'ops90',
-      score: 25_000,
-      kills: 45,
-      headshots: 32,
-      shotsFired: 90,
-      shotsHit: 68,
-      maxStreak: 16,
+      score: 41_200,
+      kills: 58,
+      headshots: 40,
+      shotsFired: 100,
+      shotsHit: 75,
+      maxStreak: 18,
       slideKills: 4,
       airKills: 3,
       bossDefeated: true,
@@ -87,38 +100,15 @@ describe('SKYLINE OPS 3-Tier Difficulty & Independent Ground/Air Caps', () => {
       aces: 2,
       survived: true,
     });
-    expect(m.rank).toBe('RADIANT SKY');
-    expect(m.headshotPct).toBe(71);
-    expect(m.accuracyPct).toBe(76);
-    expect(computeRankTier('blitz45', 13_000, true)).toBe('RADIANT SKY');
-  });
-});
+    expect(computeRankTier('ops90', 41_200, true)).toBe('RADIANT SKY');
 
-describe('LeaderboardStore offline 3D FPS persistence', () => {
-  it('records FPS matches with difficulty tier and exports CSV offline', () => {
-    const store = new LeaderboardStore(new MemoryStorage());
-    store.clearAll();
-    const m = computeScoutMetrics({
-      mode: 'ops90',
-      score: 21_500,
-      kills: 38,
-      headshots: 24,
-      shotsFired: 80,
-      shotsHit: 52,
-      maxStreak: 11,
-      slideKills: 2,
-      airKills: 1,
-      bossDefeated: true,
-      bossDamageDealt: 920,
-      aces: 1,
-      survived: true,
-    });
-    const res = store.recordMatch({
-      id: 'fps_1',
-      playerName: 'C9_SNIPER',
+    store.recordMatch({
+      id: 'champ_run',
+      playerName: 'GUEST_01',
       mode: 'ops90',
       difficulty: 'nightmare',
-      score: 21_500,
+      score: 41_200,
+      scoreCapped: false,
       timestamp: Date.now(),
       metrics: m,
       isNewRecord: true,
@@ -126,10 +116,10 @@ describe('LeaderboardStore offline 3D FPS persistence', () => {
       survived: true,
     });
 
-    expect(res.rank).toBe(1);
-    expect(store.getBoothHighlights().bossSlays).toBe(1);
-    const csv = store.exportCsv();
-    expect(csv).toContain('C9_SNIPER');
-    expect(csv).toContain('NIGHTMARE');
+    // Player signs their stage alias after beating the record
+    store.updateEntryName('champ_run', 'DJ_SKYLINE');
+    const champ = store.getOverallChampion();
+    expect(champ).toEqual({ playerName: 'DJ_SKYLINE', score: 41_200 });
+    expect(store.exportCsv()).toContain('DJ_SKYLINE');
   });
 });

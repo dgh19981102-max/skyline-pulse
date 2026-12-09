@@ -170,4 +170,27 @@ export class SynthAudioEngine {
     this.noise(0.45, 0.26, 'lowpass', 1200);
     this.playAce();
   }
+
+  playPowerUp(kind: 'shield' | 'emp' | 'overclock'): void {
+    if (kind === 'shield') {
+      this.osc(523.25, 0.16, 'sine', 0.16, 783.99);
+      this.osc(783.99, 0.24, 'triangle', 0.14, 1046.5, 0.08);
+    } else if (kind === 'emp') {
+      this.osc(90, 0.55, 'sawtooth', 0.28, 30);
+      this.osc(1200, 0.35, 'sine', 0.16, 180, 0.02);
+      this.noise(0.42, 0.28, 'lowpass', 1800);
+    } else {
+      this.osc(440, 0.14, 'triangle', 0.16, 880);
+      this.osc(659.25, 0.2, 'sawtooth', 0.11, 1318.5, 0.07);
+    }
+  }
+
+  playBarrelBlast(): void {
+    this.osc(115, 0.42, 'sawtooth', 0.28, 34);
+    this.noise(0.36, 0.32, 'lowpass', 1400);
+  }
+
+  playBoostPad(): void {
+    this.osc(320, 0.18, 'triangle', 0.15, 780);
+  }
 }

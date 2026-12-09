@@ -12,7 +12,7 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
   rookie: {
     id: 'rookie',
     label: 'ROOKIE',
-    tagline: 'Booth Friendly · Ground 3 / Air 1',
+    tagline: 'Ground ≤3 · Air ≤1 · 1.0x (Cap 12k)',
     badgeColor: '#10b981',
     maxGround: 3,
     maxAir: 1,
@@ -30,13 +30,14 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
     headshotHealHp: 15,
     shieldRegenPerSec: 9,
     headHitboxScale: 1.34,
-    aimAssistRad: 0.042, // ~2.4 deg gentle headshot magnetism for effortless fun
+    aimAssistRad: 0.042,
     scoreMult: 1.0,
+    scoreCap: 12_000,
   },
   veteran: {
     id: 'veteran',
     label: 'VETERAN',
-    tagline: 'Balanced Esports · Ground 5 / Air 2',
+    tagline: 'Ground ≤5 · Air ≤2 · 1.2x (Cap 25k)',
     badgeColor: '#38d6ff',
     maxGround: 5,
     maxAir: 2,
@@ -55,12 +56,13 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
     shieldRegenPerSec: 3,
     headHitboxScale: 1.14,
     aimAssistRad: 0.016,
-    scoreMult: 1.35,
+    scoreMult: 1.2,
+    scoreCap: 25_000,
   },
   nightmare: {
     id: 'nightmare',
     label: 'NIGHTMARE',
-    tagline: 'Pro Gauntlet · Ground 8 / Air 4 · 2.0x PTS',
+    tagline: 'Ground ≤8 · Air ≤4 · 1.5x UNLIMITED',
     badgeColor: '#ff3b5c',
     maxGround: 8,
     maxAir: 4,
@@ -79,7 +81,8 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
     shieldRegenPerSec: 0,
     headHitboxScale: 1.0,
     aimAssistRad: 0,
-    scoreMult: 2.0,
+    scoreMult: 1.5,
+    scoreCap: null,
   },
 };
 
@@ -159,6 +162,12 @@ export interface RawFpsStats {
   survived: boolean;
 }
 
+export function applyScoreWithCap(current: number, delta: number, cap: number | null): number {
+  const next = current + Math.max(0, Math.round(delta));
+  if (cap === null) return next;
+  return Math.min(cap, next);
+}
+
 export function getModeDurationMs(mode: GameMode): number {
   return mode === 'ops90' ? 90_000 : 45_000;
 }
@@ -176,11 +185,11 @@ function clamp100(n: number): number {
 }
 
 export function computeRankTier(mode: GameMode, score: number, bossDefeated: boolean): RankTier {
-  const norm = mode === 'blitz45' ? score * 1.85 : score;
-  if (norm >= 22_000 || (bossDefeated && norm >= 16_000)) return 'RADIANT SKY';
-  if (norm >= 14_500) return 'IMMORTAL';
-  if (norm >= 9_000) return 'DIAMOND';
-  if (norm >= 4_500) return 'PLATINUM';
+  const norm = mode === 'blitz45' ? score * 1.8 : score;
+  if (norm >= 26_000 || (bossDefeated && norm >= 20_000)) return 'RADIANT SKY';
+  if (norm >= 16_000) return 'IMMORTAL';
+  if (norm >= 10_000) return 'DIAMOND';
+  if (norm >= 5_000) return 'PLATINUM';
   return 'CONTENDER';
 }
 
