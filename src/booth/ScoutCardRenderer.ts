@@ -1,8 +1,5 @@
 import type { MatchSummary } from '../types';
 
-/**
- * Generates a crisp 1080x1350 downloadable PNG Combat Scout Card client-side offline.
- */
 export function renderScoutCardDataUrl(summary: MatchSummary): string {
   const W = 1080;
   const H = 1350;
@@ -14,25 +11,10 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#040915');
-  bg.addColorStop(0.5, '#091830');
+  bg.addColorStop(0.55, '#091a36');
   bg.addColorStop(1, '#030712');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
-
-  ctx.strokeStyle = 'rgba(0, 174, 255, 0.08)';
-  ctx.lineWidth = 1;
-  for (let x = 0; x <= W; x += 60) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, H);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= H; y += 60) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
-  }
 
   ctx.strokeStyle = 'rgba(56, 214, 255, 0.5)';
   ctx.lineWidth = 3;
@@ -40,13 +22,13 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
 
   ctx.fillStyle = '#38D6FF';
   ctx.font = '800 26px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText('CLUTCH PARRY // 1v50 BOOTH COMBAT CARD', 84, 112);
+  ctx.fillText('SKYLINE OPS // 3D BOOTH FPS COMBAT CARD', 84, 112);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
-  const modeLabel = summary.mode === 'gauntlet90' ? '90S BOSS GAUNTLET' : '45S BLITZ RUSH';
+  const modeLabel = summary.mode === 'ops90' ? '90S FULL OPS' : '45S BLITZ OPS';
   ctx.fillText(
-    `${modeLabel}  •  BOOTH RANK #${summary.leaderboardRank}  •  PEAK STYLE ${summary.metrics.peakStyle}`,
+    `${modeLabel}  •  BOOTH RANK #${summary.leaderboardRank}  •  HS ${summary.metrics.headshotPct}%`,
     84,
     152
   );
@@ -59,7 +41,6 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
   ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`${summary.metrics.rank}  •  ${summary.metrics.archetype}`, 84, 304);
 
-  // Score Box
   ctx.fillStyle = 'rgba(0, 174, 255, 0.1)';
   ctx.strokeStyle = 'rgba(0, 174, 255, 0.45)';
   ctx.lineWidth = 2;
@@ -68,7 +49,7 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '700 24px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText('FINAL COMBAT SCORE', 124, 398);
+  ctx.fillText('FINAL OPS SCORE', 124, 398);
 
   ctx.fillStyle = summary.isNewRecord ? '#fbbf24' : '#ffffff';
   ctx.font = '900 84px "Segoe UI", system-ui, sans-serif';
@@ -77,18 +58,17 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
   if (summary.metrics.bossDefeated) {
     ctx.fillStyle = '#fbbf24';
     ctx.font = '900 28px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('⚔ BOSS EXECUTED!', 630, 462);
+    ctx.fillText('🎯 BOSS ELIMINATED!', 620, 462);
   }
 
-  // 5-Axis Radar
   const cx = W / 2;
   const cy = 770;
   const maxR = 190;
   const axes = [
-    { label: 'PARRY', val: summary.metrics.parryScore },
+    { label: 'AIM', val: summary.metrics.aimScore },
+    { label: 'HEADSHOT', val: summary.metrics.headshotScore },
     { label: 'LETHALITY', val: summary.metrics.lethalityScore },
-    { label: 'STYLE', val: summary.metrics.styleScore },
-    { label: 'EVASION', val: summary.metrics.evasionScore },
+    { label: 'MOBILITY', val: summary.metrics.mobilityScore },
     { label: 'CLUTCH', val: summary.metrics.clutchScore },
   ];
 
@@ -137,9 +117,9 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
 
   const stats = [
     { k: 'KILLS', v: String(summary.metrics.kills) },
-    { k: 'PARRIES', v: String(summary.metrics.parries) },
-    { k: 'PEAK STYLE', v: summary.metrics.peakStyle },
-    { k: 'MAX COMBO', v: `${summary.metrics.maxCombo}x` },
+    { k: 'HEADSHOT %', v: `${summary.metrics.headshotPct}%` },
+    { k: 'ACCURACY', v: `${summary.metrics.accuracyPct}%` },
+    { k: 'MAX STREAK', v: `${summary.metrics.maxStreak}x` },
   ];
   const cardW = 212;
   const gap = 21;
@@ -164,7 +144,7 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
   ctx.fillStyle = '#64748b';
   ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    `CLUTCH PARRY · CLOUD9 × JETBRAINS BOOTH ARENA • ${new Date(summary.timestamp).toLocaleString()}`,
+    `SKYLINE OPS · CLOUD9 × JETBRAINS 3D BOOTH FPS • ${new Date(summary.timestamp).toLocaleString()}`,
     84,
     1265
   );

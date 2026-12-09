@@ -5,10 +5,10 @@ export function buildRadarSvg(metrics: ScoutMetrics): string {
   const cy = 140;
   const maxR = 90;
   const axes = [
-    { label: 'PARRY', val: metrics.parryScore },
+    { label: 'AIM', val: metrics.aimScore },
+    { label: 'HEADSHOT', val: metrics.headshotScore },
     { label: 'LETHALITY', val: metrics.lethalityScore },
-    { label: 'STYLE', val: metrics.styleScore },
-    { label: 'EVASION', val: metrics.evasionScore },
+    { label: 'MOBILITY', val: metrics.mobilityScore },
     { label: 'CLUTCH', val: metrics.clutchScore },
   ];
 
@@ -50,7 +50,7 @@ export function buildRadarSvg(metrics: ScoutMetrics): string {
     .join('');
 
   return `
-    <svg viewBox="0 0 300 280" class="radar-svg" role="img" aria-label="5-Axis Combat Scout Radar">
+    <svg viewBox="0 0 300 280" class="radar-svg" role="img" aria-label="5-Axis FPS Scout Radar">
       <defs>
         <radialGradient id="radarFill" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stop-color="#38d6ff" stop-opacity="0.55"/>

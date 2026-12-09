@@ -1,134 +1,48 @@
-export type GameMode = 'gauntlet90' | 'blitz45';
+export type GameMode = 'ops90' | 'blitz45';
 
-export type GamePhase = 'WAVE 1 · BREACH' | 'WAVE 2 · CROSSFIRE' | 'FINAL · OMEGA BOSS';
+export type WeaponId = 'vortex' | 'operator' | 'pulse12';
 
-export type StyleGrade = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
+export type SessionState = 'lobby' | 'playing' | 'summary';
 
-export type SessionState = 'lobby' | 'countdown' | 'playing' | 'summary';
+export type RankTier = 'RADIANT SKY' | 'IMMORTAL' | 'DIAMOND' | 'PLATINUM' | 'CONTENDER';
 
-export type RankTier = 'SKYLINE LEGEND' | 'APEX BLADE' | 'DIAMOND' | 'PLATINUM' | 'CONTENDER';
-
-export type EnemyKind = 'runner' | 'gunner' | 'sniper' | 'charger' | 'boss';
-
-export interface PlayerState {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  angle: number;
-  hp: number;
-  maxHp: number;
-  invulnMs: number;
-  slashCooldownMs: number;
-  slashActiveMs: number;
-  slashAngle: number;
-  dashCooldownMs: number;
-  dashActiveMs: number;
-  dashDirX: number;
-  dashDirY: number;
-  overdriveCharge: number; // 0..100
-  overdriveActiveMs: number;
-  parryHealCounter: number;
-  trail: Array<{ x: number; y: number; alpha: number; color: string }>;
-}
-
-export interface EnemyEntity {
-  id: string;
-  kind: EnemyKind;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  radius: number;
-  hp: number;
-  maxHp: number;
-  fireTimerMs: number;
-  /** Sniper laser aiming or charger windup */
-  aimTimerMs: number;
-  aimAngle: number;
-  isAiming: boolean;
-  hitFlashMs: number;
-  bossPhase?: number;
-  bossPatternIdx?: number;
-}
-
-export interface ProjectileEntity {
-  id: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  radius: number;
-  friendly: boolean;
-  parried: boolean;
-  piercing: boolean;
+export interface WeaponSpec {
+  id: WeaponId;
+  slot: 1 | 2 | 3;
+  name: string;
+  tag: string;
   damage: number;
-  lifeMs: number;
-  maxLifeMs: number;
-  color: string;
-  hitIds: string[];
-}
-
-export interface SlashArcEffect {
-  x: number;
-  y: number;
-  angle: number;
-  radius: number;
-  createdAt: number;
-  duration: number;
-  color: string;
-  isParryBurst: boolean;
-}
-
-export interface ShockwaveRing {
-  x: number;
-  y: number;
-  maxRadius: number;
-  createdAt: number;
-  duration: number;
-  color: string;
-  lineWidth: number;
-}
-
-export interface FloatingCallout {
-  id: string;
-  x: number;
-  y: number;
-  label: string;
-  sublabel?: string;
-  color: string;
-  createdAt: number;
-  duration: number;
-  scale: number;
-}
-
-export interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  color: string;
-  life: number;
-  maxLife: number;
+  headshotMult: number;
+  fireRateMs: number;
+  magSize: number;
+  reloadMs: number;
+  pellets: number;
+  spreadRad: number;
+  adsSpreadRad: number;
+  adsFov: number;
+  automatic: boolean;
+  piercing: boolean;
+  recoilKick: number;
+  tracerColor: number;
 }
 
 export interface ScoutMetrics {
-  parryScore: number;
+  aimScore: number;
+  headshotScore: number;
   lethalityScore: number;
-  styleScore: number;
-  evasionScore: number;
+  mobilityScore: number;
   clutchScore: number;
   kills: number;
-  parries: number;
-  parryKills: number;
-  clutchDodges: number;
-  peakStyle: StyleGrade;
-  maxCombo: number;
-  damageTaken: number;
+  headshots: number;
+  headshotPct: number;
+  shotsFired: number;
+  shotsHit: number;
+  accuracyPct: number;
+  maxStreak: number;
+  slideKills: number;
+  airKills: number;
   bossDefeated: boolean;
-  bossDamageDealt: number;
-  pentaKills: number;
+  aces: number;
   rank: RankTier;
   archetype: string;
 }
@@ -151,8 +65,8 @@ export interface LeaderboardEntry {
   mode: GameMode;
   score: number;
   kills: number;
-  parries: number;
-  peakStyle: StyleGrade;
+  headshotPct: number;
+  accuracyPct: number;
   bossDefeated: boolean;
   rank: RankTier;
   archetype: string;
@@ -168,17 +82,24 @@ export interface LiveTelemetryPayload {
   score: number;
   timeRemainingMs: number;
   totalDurationMs: number;
-  phase: GamePhase;
+  wave: number;
   hp: number;
   maxHp: number;
-  combo: number;
-  styleGrade: StyleGrade;
-  styleMultiplier: number;
+  weaponName: string;
+  weaponId: WeaponId;
+  ammo: number;
+  maxAmmo: number;
+  reloading: boolean;
+  adsActive: boolean;
+  bulletTimeCharge: number; // 0..100
+  bulletTimeActive: boolean;
   kills: number;
-  parries: number;
-  overdriveCharge: number;
-  bossHpPct: number | null; // null if no boss active
-  recentIntensity: number[]; // rolling action pulse bars for stage TV
+  headshots: number;
+  headshotPct: number;
+  accuracyPct: number;
+  streak: number;
+  bossHpPct: number | null;
+  recentIntensity: number[];
   lastEvent?: {
     text: string;
     tone: 'sky' | 'gold' | 'danger';

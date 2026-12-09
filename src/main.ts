@@ -13,7 +13,7 @@ function boot(): void {
 
   const isStage = window.location.hash.toLowerCase().includes('stage');
   if (isStage) {
-    document.title = 'CLUTCH PARRY // LIVE BOOTH STAGE TV';
+    document.title = 'SKYLINE OPS // 3D FPS STAGE TV';
     new StageMonitorView(root, store, sync);
   } else {
     new PlayStationView(root, store, sync);
@@ -22,7 +22,7 @@ function boot(): void {
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => {
-        // Ignore if blocked in local preview
+        // Ignore if blocked
       });
     });
   }

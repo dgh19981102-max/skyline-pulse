@@ -1,4 +1,4 @@
-const CACHE_NAME = 'clutch-parry-offline-v2';
+const CACHE_NAME = 'skyline-ops-fps-offline-v3';
 const CORE_ASSETS = [
   './',
   './index.html',

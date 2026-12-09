@@ -1,7 +1,7 @@
 import type { GameMode, LeaderboardEntry, MatchSummary } from '../types';
 
-const STORAGE_KEY = 'clutch_parry_leaderboard_v2';
-const META_KEY = 'clutch_parry_booth_meta_v2';
+const STORAGE_KEY = 'skyline_ops_fps_leaderboard_v3';
+const META_KEY = 'skyline_ops_fps_meta_v3';
 
 interface BoothMeta {
   totalMatchesToday: number;
@@ -18,99 +18,85 @@ export function createDemoSeedEntries(): LeaderboardEntry[] {
   return [
     {
       id: 'seed_1',
-      playerName: 'SKY_RONIN',
-      mode: 'gauntlet90',
-      score: 34_850,
-      kills: 64,
-      parries: 22,
-      peakStyle: 'SSS',
+      playerName: 'C9_TENZ_AI',
+      mode: 'ops90',
+      score: 26_450,
+      kills: 48,
+      headshotPct: 68,
+      accuracyPct: 64,
       bossDefeated: true,
-      rank: 'SKYLINE LEGEND',
-      archetype: 'PARRY GRANDMASTER',
-      timestamp: now - 1000 * 60 * 44,
+      rank: 'RADIANT SKY',
+      archetype: 'HEADSHOT MACHINE',
+      timestamp: now - 1000 * 60 * 40,
       isDemoSeed: true,
     },
     {
       id: 'seed_2',
-      playerName: 'C9_KAIRO',
-      mode: 'gauntlet90',
-      score: 29_120,
-      kills: 55,
-      parries: 18,
-      peakStyle: 'SS',
+      playerName: 'SKY_VORTEX',
+      mode: 'ops90',
+      score: 21_900,
+      kills: 41,
+      headshotPct: 61,
+      accuracyPct: 58,
       bossDefeated: true,
-      rank: 'SKYLINE LEGEND',
-      archetype: 'BOSS EXECUTIONER',
-      timestamp: now - 1000 * 60 * 31,
+      rank: 'RADIANT SKY',
+      archetype: 'SURGICAL OPERATOR',
+      timestamp: now - 1000 * 60 * 28,
       isDemoSeed: true,
     },
     {
       id: 'seed_3',
-      playerName: 'JET_ZERO',
-      mode: 'gauntlet90',
-      score: 23_440,
-      kills: 48,
-      parries: 15,
-      peakStyle: 'S',
+      playerName: 'JET_SNIPER',
+      mode: 'ops90',
+      score: 17_320,
+      kills: 34,
+      headshotPct: 55,
+      accuracyPct: 53,
       bossDefeated: false,
-      rank: 'APEX BLADE',
-      archetype: 'PENTAKILL SLAYER',
-      timestamp: now - 1000 * 60 * 21,
+      rank: 'IMMORTAL',
+      archetype: 'ENTRY FRAGGER',
+      timestamp: now - 1000 * 60 * 19,
       isDemoSeed: true,
     },
     {
       id: 'seed_4',
-      playerName: 'APEX_NYX',
-      mode: 'gauntlet90',
-      score: 18_790,
-      kills: 41,
-      parries: 12,
-      peakStyle: 'A',
+      playerName: 'NOVA_SLIDE',
+      mode: 'ops90',
+      score: 13_880,
+      kills: 29,
+      headshotPct: 48,
+      accuracyPct: 50,
       bossDefeated: false,
-      rank: 'APEX BLADE',
-      archetype: 'PHANTOM DUELIST',
-      timestamp: now - 1000 * 60 * 14,
+      rank: 'DIAMOND',
+      archetype: 'CYBER MOVEMENT PRO',
+      timestamp: now - 1000 * 60 * 11,
       isDemoSeed: true,
     },
     {
       id: 'seed_5',
-      playerName: 'NOVA_ARC',
-      mode: 'gauntlet90',
-      score: 14_200,
-      kills: 34,
-      parries: 9,
-      peakStyle: 'A',
-      bossDefeated: false,
-      rank: 'DIAMOND',
-      archetype: 'SSS SHOWSTOPPER',
-      timestamp: now - 1000 * 60 * 8,
+      playerName: 'RIDER_OPS',
+      mode: 'blitz45',
+      score: 13_400,
+      kills: 25,
+      headshotPct: 64,
+      accuracyPct: 60,
+      bossDefeated: true,
+      rank: 'RADIANT SKY',
+      archetype: 'HEADSHOT MACHINE',
+      timestamp: now - 1000 * 60 * 15,
       isDemoSeed: true,
     },
     {
       id: 'seed_6',
-      playerName: 'RIDER_VEX',
-      mode: 'blitz45',
-      score: 17_600,
-      kills: 35,
-      parries: 13,
-      peakStyle: 'SSS',
-      bossDefeated: true,
-      rank: 'SKYLINE LEGEND',
-      archetype: 'PARRY GRANDMASTER',
-      timestamp: now - 1000 * 60 * 18,
-      isDemoSeed: true,
-    },
-    {
-      id: 'seed_7',
       playerName: 'CLOUD_PULSE',
       mode: 'blitz45',
-      score: 12_950,
-      kills: 26,
-      parries: 9,
-      peakStyle: 'S',
+      score: 9_650,
+      kills: 19,
+      headshotPct: 52,
+      accuracyPct: 49,
       bossDefeated: false,
-      rank: 'APEX BLADE',
-      archetype: 'PENTAKILL SLAYER',
+      rank: 'IMMORTAL',
+      archetype: 'ENTRY FRAGGER',
       timestamp: now - 1000 * 60 * 6,
       isDemoSeed: true,
     },
@@ -129,7 +115,7 @@ export class LeaderboardStore {
     const raw = this.storage.getItem(STORAGE_KEY);
     if (raw === null) {
       this.saveEntries(createDemoSeedEntries());
-      this.saveMeta({ totalMatchesToday: 7, dayStamp: getTodayStamp() });
+      this.saveMeta({ totalMatchesToday: 6, dayStamp: getTodayStamp() });
     }
   }
 
@@ -162,7 +148,7 @@ export class LeaderboardStore {
       if (!Array.isArray(arr)) return [];
       return arr
         .filter((e) => typeof e.score === 'number' && typeof e.playerName === 'string')
-        .sort((a, b) => b.score - a.score || b.parries - a.parries);
+        .sort((a, b) => b.score - a.score || b.headshotPct - a.headshotPct);
     } catch {
       return [];
     }
@@ -182,19 +168,19 @@ export class LeaderboardStore {
   }
 
   getBoothHighlights(): {
-    mostParries: number;
+    bestHsPct: number;
     bossSlays: number;
     totalMatchesToday: number;
   } {
     const all = this.getAllEntries();
-    let mostParries = 0;
+    let bestHsPct = 0;
     let bossSlays = 0;
     for (const e of all) {
-      if (e.parries > mostParries) mostParries = e.parries;
+      if (e.headshotPct > bestHsPct) bestHsPct = e.headshotPct;
       if (e.bossDefeated) bossSlays += 1;
     }
     return {
-      mostParries,
+      bestHsPct,
       bossSlays,
       totalMatchesToday: this.getTotalMatchesToday(),
     };
@@ -211,8 +197,8 @@ export class LeaderboardStore {
       mode: summary.mode,
       score: summary.score,
       kills: summary.metrics.kills,
-      parries: summary.metrics.parries,
-      peakStyle: summary.metrics.peakStyle,
+      headshotPct: summary.metrics.headshotPct,
+      accuracyPct: summary.metrics.accuracyPct,
       bossDefeated: summary.metrics.bossDefeated,
       rank: summary.metrics.rank,
       archetype: summary.metrics.archetype,
@@ -222,7 +208,7 @@ export class LeaderboardStore {
 
     const all = this.getAllEntries();
     all.push(entry);
-    all.sort((a, b) => b.score - a.score || b.parries - a.parries);
+    all.sort((a, b) => b.score - a.score || b.headshotPct - a.headshotPct);
     const trimmed = all.slice(0, 200);
     this.saveEntries(trimmed);
 
@@ -253,8 +239,8 @@ export class LeaderboardStore {
       'Mode',
       'Score',
       'Kills',
-      'Parries',
-      'PeakStyle',
+      'HeadshotPct',
+      'AccuracyPct',
       'BossSlain',
       'Tier',
       'Archetype',
@@ -267,8 +253,8 @@ export class LeaderboardStore {
       e.mode,
       String(e.score),
       String(e.kills),
-      String(e.parries),
-      e.peakStyle,
+      String(e.headshotPct),
+      String(e.accuracyPct),
       e.bossDefeated ? 'YES' : 'NO',
       `"${e.rank}"`,
       `"${e.archetype}"`,
