@@ -1795,3 +1795,37 @@ body,
   font-weight: 900;
   color: #10b981;
 }
+
+/* ===== Tactical Minimap Radar & 360-Degree Directional Damage Arc ===== */
+.radar-widget {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.radar-legend {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #7dd3fc;
+  background: rgba(5, 11, 24, 0.78);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 214, 255, 0.3);
+}
+
+.dmg-arc {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  border: 5px solid transparent;
+  border-top-color: #ff2e63;
+  filter: drop-shadow(0 0 10px #ff2e63);
+  pointer-events: none;
+}

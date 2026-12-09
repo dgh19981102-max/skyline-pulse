@@ -35,3 +35,19 @@ npm test        # Vitest unit tests (weapon specs, FPS scout metrics, offline le
 npm run dev     # Vite dev server
 npm run build   # Strict tsc + production WebGL bundle
 ```
+
+---
+
+## Live Event Booth Operations & Hardware Resilience
+
+Engineered specifically to run 8–12 hours continuously on a tournament booth PC with zero Wi-Fi:
+
+- **Zero-Wi-Fi Dual-Monitor Boot (`start-booth.bat`)**: Double-click `start-booth.bat` (or run `npm run booth`) to serve the built bundle on `http://127.0.0.1:4173` and automatically open both **Screen 1 (Player Station)** and **Screen 2 (`#stage` Live TV)** — avoiding `file://` CORS restrictions completely.
+- **12-Hour Zero-Leak WebGL Pool**: Debris & impact spark particles reuse a color-keyed shared `MeshBasicMaterial` pool so GPU memory stays flat across hundreds of consecutive booth matches.
+- **Kiosk Guardrails**:
+  - Destructive leaderboard wipe in `⚙ Ops` requires a **two-click confirmation** to prevent walk-by players from accidentally erasing the day's scores.
+  - **Minimalist Idle Champion Display**: Automatically enters Idle Showcase after 30s in Lobby or 45s on Summary, displaying **only the all-time Booth Champion's stage name & highest score** to attract the next challenger.
+- **3-Tier Balanced Economy**:
+  - **ROOKIE (`1.0x`, Cap `12,000`)**: `Ground ≤3 / Air ≤1`, `150 HP`, auto-regen & gentle headshot assist — anyone in line can score satisfying headshots within 10 seconds.
+  - **VETERAN (`1.2x`, Cap `25,000`)**: `Ground ≤5 / Air ≤2`, `100 HP` — balanced esports pacing.
+  - **NIGHTMARE (`1.5x`, Unlimited)**: `Ground ≤8 / Air ≤4`, `1.5x` enemy damage (`27`), **zero healing**, **8s temporary shield pickups only**, zero aim assist — the true proving ground for the #1 Booth Crown.

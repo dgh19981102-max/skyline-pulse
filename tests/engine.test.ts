@@ -53,6 +53,12 @@ describe('3-Tier Difficulty Multipliers, Score Caps & Ground/Air Limits', () => 
     expect(n.scoreCap).toBeNull();
     expect(n.maxGround).toBe(8);
     expect(n.maxAir).toBe(4);
+    expect(n.enemyDamage).toBe(27);
+    expect(n.killHealHp).toBe(0);
+    expect(n.headshotHealHp).toBe(0);
+    expect(n.shieldRegenPerSec).toBe(0);
+    expect(n.shieldPickupHealsHp).toBe(false);
+    expect(n.shieldDurationMs).toBe(8_000);
 
     // Score cap enforcement check
     expect(applyScoreWithCap(11_800, 900, r.scoreCap)).toBe(12_000);

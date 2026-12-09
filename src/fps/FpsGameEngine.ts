@@ -82,11 +82,18 @@ interface Debris3D {
   life: number;
 }
 
+export interface RadarBlip {
+  /** Player-relative coordinates in meters (x = right, y = forward) */
+  rx: number;
+  ry: number;
+  kind: 'ground' | 'air' | 'boss' | 'shield' | 'emp' | 'overclock' | 'barrel';
+}
+
 export interface FpsUiHooks {
   onHitMarker?: (headshot: boolean, kill: boolean, dmg: number) => void;
   onBanner?: (text: string, sub: string, tone: 'sky' | 'gold' | 'danger') => void;
   onKillFeed?: (text: string, headshot: boolean) => void;
-  onDamageFlash?: () => void;
+  onDamageFlash?: (relAngleRad?: number) => void;
   onTelemetry?: (payload: LiveTelemetryPayload) => void;
   onMatchComplete?: (summary: MatchSummary) => void;
 }
@@ -124,6 +131,7 @@ export class FpsGameEngine {
   maxHp = 150;
   overShield = 0;
   maxOverShield = 75;
+  overShieldTimerMs: number | null = null;
   overclockLeftMs = 0;
   invulnMs = 0;
   private lastDamageAtMs = -10_000;
@@ -185,6 +193,17 @@ export class FpsGameEngine {
   private debrisGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
   private orbGeo = new THREE.SphereGeometry(0.22, 10, 10);
   private orbMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+  /** Shared pooled materials by color hex — zero WebGL material leak during 12h booth runs */
+  private sharedColorMats = new Map<number, THREE.MeshBasicMaterial>();
+
+  private getPooledMat(colorHex: number): THREE.MeshBasicMaterial {
+    let mat = this.sharedColorMats.get(colorHex);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      this.sharedColorMats.set(colorHex, mat);
+    }
+    return mat;
+  }
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -391,6 +410,7 @@ export class FpsGameEngine {
     this.maxHp = cfg.playerMaxHp;
     this.overShield = 0;
     this.maxOverShield = Math.round(cfg.playerMaxHp * 0.5);
+    this.overShieldTimerMs = null;
     this.overclockLeftMs = 0;
     this.invulnMs = 0;
     this.lastDamageAtMs = -10_000;
@@ -762,6 +782,11 @@ export class FpsGameEngine {
       baseY: sp.y + 1.25,
       lifeMs: 18_000,
     });
+
+    const pName = kind === 'shield' ? '🛡 SHIELD' : kind === 'emp' ? '💥 EMP NOVA' : '⚡ OVERCLOCK';
+    const zone =
+      sp.x < -12 ? 'WEST' : sp.x > 12 ? 'EAST' : sp.y > 2 ? 'SKY DECK' : sp.z < 0 ? 'NORTH' : 'SOUTH';
+    this.hooks.onKillFeed?.(`🎁 ${pName} SPAWNED (${zone})`, kind !== 'shield');
   }
 
   private collectPowerUp(pu: PowerUp3D): void {
@@ -772,19 +797,34 @@ export class FpsGameEngine {
     this.scene.remove(pu.group);
 
     if (!this.isAttractMode) this.audio.playPowerUp(pu.kind);
+    const diff = this.getDiffConfig();
 
     if (pu.kind === 'shield') {
-      // Percentage HP heal (+35%) + Over-Shield (+50% maxHp)
-      const healAmt = Math.round(this.maxHp * 0.35);
-      this.hp = Math.min(this.maxHp, this.hp + healAmt);
+      // Rookie & Veteran: +35% HP heal + persistent +50% Over-Shield.
+      // Nightmare: STRICT ZERO HEAL — temporary 8s Over-Shield only!
       this.overShield = this.maxOverShield;
+      this.overShieldTimerMs = diff.shieldDurationMs;
+      if (diff.shieldPickupHealsHp) {
+        const healAmt = Math.round(this.maxHp * 0.35);
+        this.hp = Math.min(this.maxHp, this.hp + healAmt);
+        this.hooks.onBanner?.(
+          '🛡 AEGIS SHIELD ACTIVATED!',
+          `+35% HP & +50% OVER-SHIELD (${this.overShield})`,
+          'sky'
+        );
+      } else {
+        const sec = ((diff.shieldDurationMs ?? 8000) / 1000).toFixed(0);
+        this.hooks.onBanner?.(
+          `🛡 TEMP SHIELD (+${this.overShield} · ${sec}s)`,
+          'NIGHTMARE MODE: NO HP HEAL — ABSORBS INCOMING FIRE ONLY!',
+          'sky'
+        );
+      }
       this.spawnShatterDebris(pos, 0x38d6ff, 14);
-      this.hooks.onBanner?.(
-        '🛡 AEGIS SHIELD ACTIVATED!',
-        `+35% HP & +50% OVER-SHIELD (${this.overShield})`,
-        'sky'
+      this.hooks.onKillFeed?.(
+        diff.shieldDurationMs ? `🛡 TEMP SHIELD (${diff.shieldDurationMs / 1000}s)` : '🛡 AEGIS SHIELD +50%',
+        false
       );
-      this.hooks.onKillFeed?.('🛡 AEGIS SHIELD +50% OVER-SHIELD', false);
     } else if (pu.kind === 'emp') {
       // Full-Screen EMP Clear! Vaporizes all regular bots + clears enemy orbs + chunks Boss!
       this.screenShake = 0.6;
@@ -934,6 +974,13 @@ export class FpsGameEngine {
     const worldScale = this.bulletTimeLeftMs > 0 ? 0.35 : 1.0;
     if (this.bulletTimeLeftMs > 0) this.bulletTimeLeftMs = Math.max(0, this.bulletTimeLeftMs - rawDt);
     if (this.overclockLeftMs > 0) this.overclockLeftMs = Math.max(0, this.overclockLeftMs - rawDt);
+    if (this.overShieldTimerMs !== null) {
+      this.overShieldTimerMs = Math.max(0, this.overShieldTimerMs - rawDt);
+      if (this.overShieldTimerMs === 0) {
+        this.overShield = 0;
+        this.overShieldTimerMs = null;
+      }
+    }
 
     const worldDt = rawDt * worldScale;
     const worldSec = worldDt / 1000;
@@ -1439,8 +1486,12 @@ export class FpsGameEngine {
       }
 
       if (this.invulnMs <= 0 && o.mesh.position.distanceTo(this.pos) < 0.85) {
+        // Compute directional angle from where this enemy shot came
+        const fromDirX = -o.vel.x;
+        const fromDirZ = -o.vel.z;
+        const relAngle = this.computeRelativeAngle(fromDirX, fromDirZ);
         this.scene.remove(o.mesh);
-        this.damagePlayer(dmg);
+        this.damagePlayer(dmg, relAngle);
         continue;
       }
 
@@ -1449,13 +1500,21 @@ export class FpsGameEngine {
     this.enemyOrbs = alive;
   }
 
-  private damagePlayer(amount: number): void {
+  private computeRelativeAngle(dirX: number, dirZ: number): number {
+    // Player forward = (-sin(yaw), -cos(yaw)), right = (cos(yaw), -sin(yaw))
+    const fwdDot = dirX * -Math.sin(this.yaw) + dirZ * -Math.cos(this.yaw);
+    const rightDot = dirX * Math.cos(this.yaw) + dirZ * -Math.sin(this.yaw);
+    return Math.atan2(rightDot, fwdDot); // 0 = front, +PI/2 = right, PI = behind
+  }
+
+  private damagePlayer(amount: number, relAngleRad?: number): void {
     if (this.isAttractMode) return;
     let remaining = amount;
     if (this.overShield > 0) {
       const absorbed = Math.min(this.overShield, remaining);
       this.overShield -= absorbed;
       remaining -= absorbed;
+      if (this.overShield <= 0) this.overShieldTimerMs = null;
     }
     if (remaining > 0) {
       this.hp = Math.max(0, this.hp - remaining);
@@ -1465,7 +1524,7 @@ export class FpsGameEngine {
     this.invulnMs = this.difficulty === 'rookie' ? 650 : 420;
     this.lastDamageAtMs = this.elapsedMs;
     this.screenShake = Math.max(this.screenShake, 0.28);
-    this.hooks.onDamageFlash?.();
+    this.hooks.onDamageFlash?.(relAngleRad);
     this.audio.playDamage();
     if (this.hp <= 0) {
       this.finishMatch(false);
@@ -1497,7 +1556,7 @@ export class FpsGameEngine {
   }
 
   private spawnImpactSparks(point: THREE.Vector3, colorHex: number, count: number): void {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const mat = this.getPooledMat(colorHex);
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.debrisGeo, mat);
       m.scale.setScalar(0.35);
@@ -1513,7 +1572,7 @@ export class FpsGameEngine {
   }
 
   private spawnShatterDebris(origin: THREE.Vector3, colorHex: number, count: number): void {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const mat = this.getPooledMat(colorHex);
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.debrisGeo, mat);
       m.scale.setScalar(0.65 + Math.random() * 0.8);
@@ -1668,6 +1727,7 @@ export class FpsGameEngine {
       maxHp: this.maxHp,
       overShield: Math.round(this.overShield),
       maxOverShield: this.maxOverShield,
+      overShieldTimerMs: this.overShieldTimerMs !== null ? Math.round(this.overShieldTimerMs) : null,
       overclockLeftMs: Math.round(this.overclockLeftMs),
       weaponName: spec.name,
       weaponId: this.weaponId,
@@ -1689,6 +1749,40 @@ export class FpsGameEngine {
       lastEvent: this.lastEvent,
       updatedAt: Date.now(),
     };
+  }
+
+  /** Player-oriented tactical minimap radar blips (x = right, y = forward in meters) */
+  getRadarSnapshot(): RadarBlip[] {
+    const blips: RadarBlip[] = [];
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const rxVec = Math.cos(this.yaw);
+    const rzVec = -Math.sin(this.yaw);
+
+    const project = (wx: number, wz: number): [number, number] => {
+      const dx = wx - this.pos.x;
+      const dz = wz - this.pos.z;
+      return [dx * rxVec + dz * rzVec, dx * fx + dz * fz];
+    };
+
+    for (const b of this.bots) {
+      const [rx, ry] = project(b.model.group.position.x, b.model.group.position.z);
+      blips.push({
+        rx,
+        ry,
+        kind: b.kind === 'boss' ? 'boss' : b.kind === 'drone' ? 'air' : 'ground',
+      });
+    }
+    for (const pu of this.powerUps) {
+      const [rx, ry] = project(pu.group.position.x, pu.group.position.z);
+      blips.push({ rx, ry, kind: pu.kind });
+    }
+    for (const br of this.barrels) {
+      if (!br.alive) continue;
+      const [rx, ry] = project(br.spawnPos.x, br.spawnPos.z);
+      blips.push({ rx, ry, kind: 'barrel' });
+    }
+    return blips;
   }
 
   private emitTelemetry(force: boolean): void {

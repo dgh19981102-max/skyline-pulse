@@ -34,6 +34,10 @@ export interface DifficultyConfig {
   shieldRegenPerSec: number;
   headHitboxScale: number;
   aimAssistRad: number;
+  /** Duration in ms for temporary over-shield; null means persistent until broken */
+  shieldDurationMs: number | null;
+  /** Whether shield pickup also restores % HP */
+  shieldPickupHealsHp: boolean;
   /** Exact score multiplier: 1.0x Rookie, 1.2x Veteran, 1.5x Nightmare */
   scoreMult: number;
   /** Score cap for non-Nightmare modes; null means UNLIMITED */
@@ -126,6 +130,8 @@ export interface LiveTelemetryPayload {
   maxHp: number;
   overShield: number;
   maxOverShield: number;
+  /** Remaining ms when Over-Shield is temporary (Nightmare); null = persistent until broken */
+  overShieldTimerMs: number | null;
   overclockLeftMs: number;
   weaponName: string;
   weaponId: WeaponId;

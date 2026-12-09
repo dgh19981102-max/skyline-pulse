@@ -46,8 +46,11 @@ export class PlayStationView {
 
   private hitMarkerTimer = 0;
   private dmgPopTimer = 0;
+  private dmgArcTimer = 0;
   private bannerTimer = 0;
   private damageFlashTimer = 0;
+  private clearConfirmUntil = 0;
+  private radarCtx: CanvasRenderingContext2D | null = null;
 
   constructor(root: HTMLElement, store: LeaderboardStore, sync: BoothSync) {
     this.root = root;
@@ -64,7 +67,7 @@ export class PlayStationView {
         onHitMarker: (headshot, kill, dmg) => this.showHitMarker(headshot, kill, dmg),
         onBanner: (text, sub, tone) => this.showBanner(text, sub, tone),
         onKillFeed: (text, headshot) => this.pushKillFeed(text, headshot),
-        onDamageFlash: () => this.triggerDamageVignette(),
+        onDamageFlash: (relAngleRad) => this.triggerDamageVignette(relAngleRad),
         onTelemetry: (payload) => this.sync.send({ type: 'TELEMETRY', payload }),
         onMatchComplete: (summary) => {
           const prevOverall = this.store.getOverallChampion()?.score ?? 0;
@@ -96,6 +99,8 @@ export class PlayStationView {
     }
 
     this.wireEvents();
+    const radarCanvas = this.root.querySelector<HTMLCanvasElement>('#tactical-radar');
+    this.radarCtx = radarCanvas?.getContext('2d') ?? null;
     this.renderMiniLeaderboard();
     this.refreshIdleChampionDisplay();
     this.startLoop();
@@ -166,11 +171,16 @@ export class PlayStationView {
             <span class="ch-line ch-l" id="ch-l"></span>
             <span class="ch-line ch-r" id="ch-r"></span>
             <span class="ch-dot"></span>
+            <div class="dmg-arc hidden" id="dmg-arc"></div>
             <div class="hit-marker hidden" id="hit-marker"></div>
             <div class="dmg-pop hidden" id="dmg-pop"></div>
           </div>
 
           <div class="fps-hud hidden" id="fps-hud">
+            <div class="radar-widget">
+              <canvas id="tactical-radar" width="124" height="124"></canvas>
+              <div class="radar-legend">RADAR · 36M</div>
+            </div>
             <div class="fps-boss-bar hidden" id="fps-boss-bar">
               <div class="boss-lbl">
                 <span>⚠ APEX SENTINEL · SHOOT GOLDEN CORE (2.5x CRIT)</span>
@@ -254,7 +264,7 @@ export class PlayStationView {
                     </button>
                     <button class="diff-btn diff-nightmare" data-diff="nightmare">
                       <div class="diff-head"><strong>🔴 NIGHTMARE</strong><span>1.5x · UNLIMITED</span></div>
-                      <small>Ground ≤8 · Air ≤4 · Zero Assist · No Score Cap!</small>
+                      <small>G≤8 · A≤4 · 1.5x DMG · No Heal · 8s Temp Shield Only</small>
                     </button>
                   </div>
                 </div>
@@ -558,7 +568,21 @@ export class PlayStationView {
       this.refreshIdleChampionDisplay();
       this.broadcastLeaderboard();
     });
-    this.root.querySelector('#btn-ops-clear')?.addEventListener('click', () => {
+    const clearBtn = this.root.querySelector<HTMLButtonElement>('#btn-ops-clear');
+    clearBtn?.addEventListener('click', () => {
+      const now = Date.now();
+      if (now > this.clearConfirmUntil) {
+        this.clearConfirmUntil = now + 3500;
+        clearBtn.textContent = '⚠ CLICK AGAIN TO CONFIRM CLEAR';
+        window.setTimeout(() => {
+          if (Date.now() >= this.clearConfirmUntil) {
+            clearBtn.textContent = '🗑 Reset Leaderboard to Empty';
+          }
+        }, 3600);
+        return;
+      }
+      this.clearConfirmUntil = 0;
+      clearBtn.textContent = '🗑 Reset Leaderboard to Empty';
       this.store.clearAll();
       this.renderMiniLeaderboard();
       this.refreshIdleChampionDisplay();
@@ -635,12 +659,23 @@ export class PlayStationView {
     window.setTimeout(() => item.remove(), 3800);
   }
 
-  private triggerDamageVignette(): void {
+  private triggerDamageVignette(relAngleRad?: number): void {
     const el = this.root.querySelector('#damage-vig');
-    if (!el) return;
-    el.classList.remove('hidden');
-    window.clearTimeout(this.damageFlashTimer);
-    this.damageFlashTimer = window.setTimeout(() => el.classList.add('hidden'), 220);
+    if (el) {
+      el.classList.remove('hidden');
+      window.clearTimeout(this.damageFlashTimer);
+      this.damageFlashTimer = window.setTimeout(() => el.classList.add('hidden'), 220);
+    }
+    if (relAngleRad !== undefined) {
+      const arc = this.root.querySelector<HTMLElement>('#dmg-arc');
+      if (arc) {
+        const deg = (relAngleRad * 180) / Math.PI;
+        arc.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
+        arc.classList.remove('hidden');
+        window.clearTimeout(this.dmgArcTimer);
+        this.dmgArcTimer = window.setTimeout(() => arc.classList.add('hidden'), 480);
+      }
+    }
   }
 
   private updateLockHint(): void {
@@ -944,13 +979,16 @@ export class PlayStationView {
       }
     }
 
-    // Over-Shield bar (visible when active!)
+    // Over-Shield bar (shows countdown timer on Nightmare!)
     const osPanel = this.root.querySelector('#overshield-panel');
     const osVal = this.root.querySelector('#fps-os-val');
     const osFill = this.root.querySelector<HTMLElement>('#fps-os-fill');
     if (osPanel && osVal && osFill) {
       osPanel.classList.toggle('hidden', t.overShield <= 0);
-      osVal.textContent = `+${t.overShield}`;
+      osVal.textContent =
+        t.overShieldTimerMs !== null
+          ? `+${t.overShield} · ${(t.overShieldTimerMs / 1000).toFixed(1)}s`
+          : `+${t.overShield}`;
       osFill.style.width = `${Math.min(100, (t.overShield / Math.max(1, t.maxOverShield)) * 100)}%`;
     }
 
@@ -994,6 +1032,95 @@ export class PlayStationView {
     text.textContent = this.stageMonitorConnected ? 'STAGE TV LIVE' : 'OFFLINE READY';
   }
 
+  private renderTacticalRadar(): void {
+    const ctx = this.radarCtx;
+    if (!ctx || this.engine.state !== 'playing') return;
+    const S = 124;
+    const cx = S / 2;
+    const cy = S / 2;
+    const maxR = 54;
+    const rangeM = 36;
+
+    ctx.clearRect(0, 0, S, S);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR + 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(4, 10, 24, 0.82)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 214, 255, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.clip();
+
+    // Inner range ring & FOV cone
+    ctx.strokeStyle = 'rgba(56, 214, 255, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(56, 214, 255, 0.1)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, maxR, -Math.PI / 2 - 0.62, -Math.PI / 2 + 0.62);
+    ctx.closePath();
+    ctx.fill();
+
+    // Draw blips
+    const blips = this.engine.getRadarSnapshot();
+    for (const b of blips) {
+      let px = (b.rx / rangeM) * maxR;
+      let py = (-b.ry / rangeM) * maxR; // forward is UP on radar
+      const d = Math.hypot(px, py);
+      if (d > maxR - 4) {
+        px = (px / d) * (maxR - 4);
+        py = (py / d) * (maxR - 4);
+      }
+      const x = cx + px;
+      const y = cy + py;
+
+      if (b.kind === 'ground') {
+        ctx.fillStyle = '#ff3b5c';
+        ctx.beginPath();
+        ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (b.kind === 'air') {
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(x, y - 4);
+        ctx.lineTo(x + 3.5, y + 3);
+        ctx.lineTo(x - 3.5, y + 3);
+        ctx.closePath();
+        ctx.fill();
+      } else if (b.kind === 'boss') {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (b.kind === 'barrel') {
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.65)';
+        ctx.fillRect(x - 2, y - 2, 4, 4);
+      } else {
+        // Power-up crystal
+        ctx.fillStyle = b.kind === 'shield' ? '#38d6ff' : b.kind === 'emp' ? '#c084fc' : '#fde047';
+        ctx.beginPath();
+        ctx.arc(x, y, 4.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player center chevron
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 5);
+    ctx.lineTo(cx + 4, cy + 4);
+    ctx.lineTo(cx, cy + 2);
+    ctx.lineTo(cx - 4, cy + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   private startLoop(): void {
     const tick = (now: number) => {
       const dt = this.lastFrameMs ? now - this.lastFrameMs : 16.6;
@@ -1001,14 +1128,19 @@ export class PlayStationView {
 
       this.engine.update(dt);
       this.updateHud();
+      this.renderTacticalRadar();
 
-      if (
-        this.autoAttractEnabled &&
-        !this.opsOpen &&
-        this.engine.state === 'lobby' &&
-        Date.now() - this.lastUserActivityAt > 30_000
-      ) {
-        this.enterAttractMode();
+      const idleMs = Date.now() - this.lastUserActivityAt;
+      if (this.autoAttractEnabled && !this.opsOpen) {
+        if (this.engine.state === 'lobby' && idleMs > 30_000) {
+          this.enterAttractMode();
+        } else if (
+          this.engine.state === 'summary' &&
+          idleMs > 45_000 &&
+          document.activeElement?.tagName !== 'INPUT'
+        ) {
+          this.enterAttractMode();
+        }
       }
 
       this.rafId = requestAnimationFrame(tick);
