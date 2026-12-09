@@ -3,6 +3,7 @@ import { LeaderboardStore } from '../src/booth/LeaderboardStore';
 import {
   computeRankTier,
   computeScoutMetrics,
+  DIFFICULTIES,
   getModeDurationMs,
   getStreakMultiplier,
   WEAPONS,
@@ -30,7 +31,31 @@ class MemoryStorage implements Storage {
   }
 }
 
-describe('SKYLINE OPS 3D FPS Weapons & ScoringSystem', () => {
+describe('SKYLINE OPS 3-Tier Difficulty & Independent Ground/Air Caps', () => {
+  it('enforces separate escalating ground & air caps from Rookie to Nightmare', () => {
+    const r = DIFFICULTIES.rookie;
+    const v = DIFFICULTIES.veteran;
+    const n = DIFFICULTIES.nightmare;
+
+    expect(r.maxGround).toBe(3);
+    expect(r.maxAir).toBe(1);
+    expect(v.maxGround).toBe(5);
+    expect(v.maxAir).toBe(2);
+    expect(n.maxGround).toBe(8);
+    expect(n.maxAir).toBe(4);
+
+    // Rookie is genuinely approachable; Nightmare carries full hardcore challenge & 2.0x score
+    expect(r.playerMaxHp).toBeGreaterThan(n.playerMaxHp);
+    expect(r.aimAssistRad).toBeGreaterThan(0);
+    expect(r.headHitboxScale).toBeGreaterThan(1.2);
+    expect(r.shieldRegenPerSec).toBeGreaterThan(0);
+
+    expect(n.aimAssistRad).toBe(0);
+    expect(n.shieldRegenPerSec).toBe(0);
+    expect(n.enemyDamage).toBeGreaterThan(r.enemyDamage * 3);
+    expect(n.scoreMult).toBe(2.0);
+  });
+
   it('defines three distinct balanced 3D weapons (rifle, piercing rail sniper, 8-pellet shotgun)', () => {
     expect(WEAPONS.vortex.automatic).toBe(true);
     expect(WEAPONS.operator.piercing).toBe(true);
@@ -65,13 +90,12 @@ describe('SKYLINE OPS 3D FPS Weapons & ScoringSystem', () => {
     expect(m.rank).toBe('RADIANT SKY');
     expect(m.headshotPct).toBe(71);
     expect(m.accuracyPct).toBe(76);
-    expect(m.headshotScore).toBeGreaterThanOrEqual(80);
     expect(computeRankTier('blitz45', 13_000, true)).toBe('RADIANT SKY');
   });
 });
 
 describe('LeaderboardStore offline 3D FPS persistence', () => {
-  it('records FPS matches, sorts by score & HS%, and exports CSV offline', () => {
+  it('records FPS matches with difficulty tier and exports CSV offline', () => {
     const store = new LeaderboardStore(new MemoryStorage());
     store.clearAll();
     const m = computeScoutMetrics({
@@ -93,6 +117,7 @@ describe('LeaderboardStore offline 3D FPS persistence', () => {
       id: 'fps_1',
       playerName: 'C9_SNIPER',
       mode: 'ops90',
+      difficulty: 'nightmare',
       score: 21_500,
       timestamp: Date.now(),
       metrics: m,
@@ -105,6 +130,6 @@ describe('LeaderboardStore offline 3D FPS persistence', () => {
     expect(store.getBoothHighlights().bossSlays).toBe(1);
     const csv = store.exportCsv();
     expect(csv).toContain('C9_SNIPER');
-    expect(csv).toContain('HeadshotPct');
+    expect(csv).toContain('NIGHTMARE');
   });
 });

@@ -1554,3 +1554,153 @@ body,
   padding: 4px 10px;
   border-radius: 6px;
 }
+
+/* ===== Difficulty Tier Cards, Badges, Sensitivity & Damage Pop ===== */
+.diff-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.diff-btn {
+  background: rgba(7, 15, 32, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  padding: 10px 11px;
+  text-align: left;
+  cursor: pointer;
+  color: #cbd5e1;
+  transition: all 0.14s ease;
+}
+.diff-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.diff-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.diff-head strong {
+  font-size: 13px;
+  color: #fff;
+}
+.diff-head span {
+  font-size: 10px;
+  font-weight: 900;
+  color: #fbbf24;
+}
+.diff-btn small {
+  display: block;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #94a3b8;
+}
+.diff-btn.active.diff-rookie {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: #10b981;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.24);
+}
+.diff-btn.active.diff-veteran {
+  background: rgba(0, 174, 255, 0.18);
+  border-color: #38d6ff;
+  box-shadow: 0 0 16px rgba(56, 214, 255, 0.24);
+}
+.diff-btn.active.diff-nightmare {
+  background: rgba(255, 59, 92, 0.18);
+  border-color: #ff3b5c;
+  box-shadow: 0 0 18px rgba(255, 59, 92, 0.28);
+}
+
+.diff-chip {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.diff-chip.diff-rookie {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.diff-chip.diff-veteran {
+  background: rgba(56, 214, 255, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 214, 255, 0.45);
+}
+.diff-chip.diff-nightmare {
+  background: rgba(255, 59, 92, 0.22);
+  color: #fda4af;
+  border: 1px solid rgba(255, 59, 92, 0.5);
+}
+
+.diff-pill-hud {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(5, 11, 24, 0.85);
+  border: 1px solid rgba(56, 214, 255, 0.4);
+  color: #e2e8f0;
+}
+.diff-pill-hud.diff-rookie { border-color: #10b981; color: #6ee7b7; }
+.diff-pill-hud.diff-veteran { border-color: #38d6ff; color: #7dd3fc; }
+.diff-pill-hud.diff-nightmare { border-color: #ff3b5c; color: #fda4af; }
+
+.sens-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(7, 15, 32, 0.72);
+  border: 1px solid rgba(56, 214, 255, 0.16);
+  border-radius: 10px;
+  padding: 7px 12px;
+}
+.sens-row label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+.sens-row label strong {
+  color: #38d6ff;
+}
+.sens-row input[type='range'] {
+  flex: 1;
+  accent-color: #38d6ff;
+  cursor: pointer;
+}
+.sens-row.compact {
+  padding: 6px 10px;
+}
+
+.dmg-pop {
+  position: absolute;
+  top: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 900;
+  color: #7dd3fc;
+  text-shadow: 0 0 8px rgba(0, 174, 255, 0.8);
+}
+.dmg-pop.hs {
+  font-size: 15px;
+  color: #fde047;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.9);
+}
+
+@media (max-width: 780px) {
+  .diff-grid {
+    grid-template-columns: 1fr;
+  }
+}

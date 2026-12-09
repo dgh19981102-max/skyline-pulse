@@ -2,9 +2,9 @@ import { SynthAudioEngine } from '../audio/SynthAudioEngine';
 import { BoothSync } from '../booth/BoothSync';
 import { LeaderboardStore } from '../booth/LeaderboardStore';
 import { renderScoutCardDataUrl } from '../booth/ScoutCardRenderer';
-import { WEAPONS } from '../engine/ScoringSystem';
+import { DIFFICULTIES, WEAPONS } from '../engine/ScoringSystem';
 import { FpsGameEngine } from '../fps/FpsGameEngine';
-import type { GameMode, MatchSummary } from '../types';
+import type { DifficultyId, GameMode, MatchSummary } from '../types';
 import { buildRadarSvg } from './RadarChart';
 
 const RANDOM_TAGS = [
@@ -20,6 +20,8 @@ const RANDOM_TAGS = [
   'STRIKER_9',
 ];
 
+const SENS_KEY = 'skyline_ops_mouse_sens_v1';
+
 export class PlayStationView {
   private root: HTMLElement;
   private store: LeaderboardStore;
@@ -28,6 +30,7 @@ export class PlayStationView {
   private engine!: FpsGameEngine;
 
   private selectedMode: GameMode = 'ops90';
+  private selectedDifficulty: DifficultyId = 'rookie';
   private lastSummary: MatchSummary | null = null;
   private stageMonitorConnected = false;
   private lastStagePongAt = 0;
@@ -42,6 +45,7 @@ export class PlayStationView {
   private lastDragY = 0;
 
   private hitMarkerTimer = 0;
+  private dmgPopTimer = 0;
   private bannerTimer = 0;
   private damageFlashTimer = 0;
 
@@ -57,7 +61,7 @@ export class PlayStationView {
       canvas,
       this.audio,
       {
-        onHitMarker: (headshot, kill) => this.showHitMarker(headshot, kill),
+        onHitMarker: (headshot, kill, dmg) => this.showHitMarker(headshot, kill, dmg),
         onBanner: (text, sub, tone) => this.showBanner(text, sub, tone),
         onKillFeed: (text, headshot) => this.pushKillFeed(text, headshot),
         onDamageFlash: () => this.triggerDamageVignette(),
@@ -77,6 +81,13 @@ export class PlayStationView {
       },
       () => this.store.getTopScore(this.selectedMode)
     );
+
+    // Restore saved mouse sensitivity
+    const savedSens = Number(window.localStorage.getItem(SENS_KEY));
+    if (!Number.isNaN(savedSens) && savedSens >= 0.4 && savedSens <= 2.0) {
+      this.engine.mouseSensitivity = savedSens;
+      this.syncSensitivityInputs(savedSens);
+    }
 
     this.wireEvents();
     this.renderMiniLeaderboard();
@@ -110,8 +121,8 @@ export class PlayStationView {
               <span class="pill-val gold" id="hud-khs">0 / 0%</span>
             </div>
             <div class="hud-pill">
-              <span class="pill-lbl">WAVE</span>
-              <span class="pill-val" id="hud-wave">1 / 3</span>
+              <span class="pill-lbl">HOSTILES (G/A)</span>
+              <span class="pill-val" id="hud-caps">0/3 · 0/1</span>
             </div>
           </div>
 
@@ -132,7 +143,6 @@ export class PlayStationView {
         <main class="arena-wrap">
           <canvas id="arena-canvas"></canvas>
 
-          <!-- FPS Sniper Scope Overlay (Active on RMB with SKYLINE OP) -->
           <div class="sniper-scope hidden" id="sniper-scope">
             <div class="scope-ring"></div>
             <div class="scope-h"></div>
@@ -140,21 +150,19 @@ export class PlayStationView {
             <div class="scope-dot"></div>
           </div>
 
-          <!-- Damage & Bullet Time Vignettes -->
           <div class="fx-vignette damage-vig hidden" id="damage-vig"></div>
           <div class="fx-vignette bt-vig hidden" id="bt-vig"></div>
 
-          <!-- Center Dynamic FPS Crosshair & Hit Marker -->
           <div class="fps-crosshair hidden" id="fps-crosshair">
-            <span class="ch-line ch-t"></span>
-            <span class="ch-line ch-b"></span>
-            <span class="ch-line ch-l"></span>
-            <span class="ch-line ch-r"></span>
+            <span class="ch-line ch-t" id="ch-t"></span>
+            <span class="ch-line ch-b" id="ch-b"></span>
+            <span class="ch-line ch-l" id="ch-l"></span>
+            <span class="ch-line ch-r" id="ch-r"></span>
             <span class="ch-dot"></span>
             <div class="hit-marker hidden" id="hit-marker"></div>
+            <div class="dmg-pop hidden" id="dmg-pop"></div>
           </div>
 
-          <!-- In-Match FPS HUD (Boss bar, Kill feed, Banner, HP, Weapon & Ammo) -->
           <div class="fps-hud hidden" id="fps-hud">
             <div class="fps-boss-bar hidden" id="fps-boss-bar">
               <div class="boss-lbl">
@@ -176,12 +184,13 @@ export class PlayStationView {
             </div>
 
             <div class="fps-bottom-left">
+              <div class="diff-pill-hud" id="fps-diff-pill">ROOKIE · 1.0x</div>
               <div class="hp-panel">
-                <div class="hp-row"><span>SHIELD INTEGRITY</span><strong id="fps-hp-val">100</strong></div>
+                <div class="hp-row"><span>SHIELD INTEGRITY</span><strong id="fps-hp-val">150</strong></div>
                 <div class="hp-bar"><div class="hp-fill" id="fps-hp-fill"></div></div>
               </div>
               <div class="bt-panel" id="bt-panel">
-                <div class="hp-row"><span>⚡ BULLET TIME [E]</span><strong id="fps-bt-val">35%</strong></div>
+                <div class="hp-row"><span>⚡ BULLET TIME [E]</span><strong id="fps-bt-val">40%</strong></div>
                 <div class="hp-bar"><div class="bt-fill" id="fps-bt-fill"></div></div>
               </div>
             </div>
@@ -193,48 +202,44 @@ export class PlayStationView {
                 <span class="w-slot" data-w="pulse12">[3] PULSE-12</span>
               </div>
               <div class="ammo-box">
-                <strong id="fps-ammo">28</strong>
-                <span id="fps-ammo-max">/ 28</span>
+                <strong id="fps-ammo">30</strong>
+                <span id="fps-ammo-max">/ 30</span>
                 <small id="fps-reload-tag" class="hidden">RELOADING...</small>
               </div>
               <div class="controls-strip">WASD Move · SPACE Jump · SHIFT Slide · LMB Shoot · RMB Scope · R Reload · 1-3 Switch</div>
             </div>
           </div>
 
-          <!-- Attract Mode Floating Banner -->
           <div class="attract-banner hidden" id="attract-banner">
             <div class="attract-badge">LIVE 3D WEBGL AI SHOWCASE</div>
-            <div class="attract-headline">BEAT #<span id="attract-top-score">26,450</span> IN 3D BOOTH FPS</div>
+            <div class="attract-headline">BEAT #<span id="attract-top-score">36,450</span> IN 3D BOOTH FPS</div>
             <button class="btn btn-primary btn-lg" id="btn-exit-attract">CLICK TO DROP INTO THE 3D ARENA</button>
           </div>
 
-          <!-- Lobby Overlay (Transparent over live orbital 3D Arena!) -->
           <section class="overlay-panel" id="lobby-overlay">
             <div class="lobby-grid">
               <div class="lobby-main card-glass">
                 <div class="kicker">CLOUD9 × JETBRAINS · 3D WEBGL EVENT MINI GAME</div>
                 <h1 class="hero-title">SKYLINE <span>OPS</span></h1>
                 <p class="hero-desc">
-                  Zero-install 60FPS 3D first-person cyber tactical shooter built for live esports booths.
-                  Flick headshots, slide-shotgun flanks, launch off cyber jump pads, pop Bullet Time, and take down <strong>APEX SENTINEL</strong>.
+                  Accessible 60FPS 3D tactical FPS built for live booths. Pick <strong>ROOKIE</strong> for instant walk-up headshot fun, or push <strong>NIGHTMARE</strong> for 2.0x high-score bragging rights.
                 </p>
 
-                <div class="legend-strip">
-                  <div class="legend-item">
-                    <span class="dot dot-pulse"></span>
-                    <div><strong>3D Weapons [1 / 2 / 3]</strong><small>Rifle · Rail Sniper (RMB Scope) · Shotgun</small></div>
-                  </div>
-                  <div class="legend-item">
-                    <span class="dot dot-core"></span>
-                    <div><strong>True 3D Headshots (2.8x)</strong><small>Glowing visors + metallic DINK + +5 HP</small></div>
-                  </div>
-                  <div class="legend-item">
-                    <span class="dot dot-sync"></span>
-                    <div><strong>Slide [Shift] & Jump Pads</strong><small>Mid-air trickshots & slide kill bonuses</small></div>
-                  </div>
-                  <div class="legend-item">
-                    <span class="dot dot-decoy"></span>
-                    <div><strong>Bullet Time [E]</strong><small>4.2s slow-motion ACE window</small></div>
+                <div class="field-group">
+                  <label>DIFFICULTY TIER (GROUND / AIR CONCURRENT CAPS)</label>
+                  <div class="diff-grid">
+                    <button class="diff-btn active diff-rookie" data-diff="rookie">
+                      <div class="diff-head"><strong>🟢 ROOKIE</strong><span>1.0x PTS</span></div>
+                      <small>Ground ≤3 · Air ≤1 · 150 HP · Auto-Heal & Aim Assist</small>
+                    </button>
+                    <button class="diff-btn diff-veteran" data-diff="veteran">
+                      <div class="diff-head"><strong>🔵 VETERAN</strong><span>1.35x PTS</span></div>
+                      <small>Ground ≤5 · Air ≤2 · 100 HP · Balanced Esports</small>
+                    </button>
+                    <button class="diff-btn diff-nightmare" data-diff="nightmare">
+                      <div class="diff-head"><strong>🔴 NIGHTMARE</strong><span>2.0x PTS</span></div>
+                      <small>Ground ≤8 · Air ≤4 · Zero Assist · Hardcore Swarm</small>
+                    </button>
                   </div>
                 </div>
 
@@ -259,6 +264,11 @@ export class PlayStationView {
                       </button>
                     </div>
                   </div>
+                </div>
+
+                <div class="sens-row">
+                  <label for="lobby-sens">MOUSE SENSITIVITY: <strong id="lobby-sens-val">1.0x</strong></label>
+                  <input id="lobby-sens" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
                 </div>
 
                 <div class="cta-row">
@@ -294,6 +304,10 @@ export class PlayStationView {
             </div>
             <p class="ops-note">100% client-side WebGL FPS + offline <code>localStorage</code> scores + zero-Wi-Fi <code>BroadcastChannel</code> Stage TV sync.</p>
             <div class="ops-list">
+              <div class="sens-row compact">
+                <label for="ops-sens">Mouse Sens: <strong id="ops-sens-val">1.0x</strong></label>
+                <input id="ops-sens" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
+              </div>
               <label class="ops-toggle">
                 <input type="checkbox" id="chk-auto-attract" checked />
                 <span>Auto-start 3D AI Showcase after 30s idle</span>
@@ -308,6 +322,18 @@ export class PlayStationView {
         </main>
       </div>
     `;
+  }
+
+  private syncSensitivityInputs(val: number): void {
+    const str = `${val.toFixed(1)}x`;
+    const lIn = this.root.querySelector<HTMLInputElement>('#lobby-sens');
+    const oIn = this.root.querySelector<HTMLInputElement>('#ops-sens');
+    const lVal = this.root.querySelector('#lobby-sens-val');
+    const oVal = this.root.querySelector('#ops-sens-val');
+    if (lIn) lIn.value = String(val);
+    if (oIn) oIn.value = String(val);
+    if (lVal) lVal.textContent = str;
+    if (oVal) oVal.textContent = str;
   }
 
   private wireEvents(): void {
@@ -343,7 +369,7 @@ export class PlayStationView {
         try {
           canvas.requestPointerLock?.();
         } catch {
-          // Fallback to drag-look if pointer lock is unavailable
+          // Fallback to drag-look
         }
         this.dragLooking = true;
         this.lastDragX = e.clientX;
@@ -407,6 +433,16 @@ export class PlayStationView {
       this.engine.setKey(e.code, false);
     });
 
+    // Difficulty tier buttons
+    this.root.querySelectorAll<HTMLButtonElement>('.diff-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        markActive();
+        this.selectedDifficulty = (btn.dataset.diff as DifficultyId) || 'rookie';
+        this.root.querySelectorAll('.diff-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
     // Mode selection
     this.root.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -418,6 +454,18 @@ export class PlayStationView {
       });
     });
 
+    // Sensitivity sliders
+    const onSensChange = (ev: Event) => {
+      const val = Number((ev.target as HTMLInputElement).value);
+      if (!Number.isNaN(val)) {
+        this.engine.mouseSensitivity = val;
+        window.localStorage.setItem(SENS_KEY, String(val));
+        this.syncSensitivityInputs(val);
+      }
+    };
+    this.root.querySelector('#lobby-sens')?.addEventListener('input', onSensChange);
+    this.root.querySelector('#ops-sens')?.addEventListener('input', onSensChange);
+
     this.root.querySelector('#btn-random-tag')?.addEventListener('click', () => {
       markActive();
       nameInput.value = RANDOM_TAGS[Math.floor(Math.random() * RANDOM_TAGS.length)];
@@ -426,7 +474,7 @@ export class PlayStationView {
     const deployNow = () => {
       markActive();
       this.audio.unlock();
-      this.engine.startMatch(nameInput.value, this.selectedMode, false);
+      this.engine.startMatch(nameInput.value, this.selectedMode, this.selectedDifficulty, false);
       this.syncOverlayVisibility();
       try {
         canvas.requestPointerLock?.();
@@ -520,12 +568,21 @@ export class PlayStationView {
     }, 3000);
   }
 
-  private showHitMarker(headshot: boolean, kill: boolean): void {
+  private showHitMarker(headshot: boolean, kill: boolean, dmg: number): void {
     const el = this.root.querySelector('#hit-marker');
-    if (!el) return;
-    el.className = `hit-marker ${headshot ? 'hs' : ''} ${kill ? 'kill' : ''}`;
-    window.clearTimeout(this.hitMarkerTimer);
-    this.hitMarkerTimer = window.setTimeout(() => el.classList.add('hidden'), headshot ? 210 : 120);
+    if (el) {
+      el.className = `hit-marker ${headshot ? 'hs' : ''} ${kill ? 'kill' : ''}`;
+      window.clearTimeout(this.hitMarkerTimer);
+      this.hitMarkerTimer = window.setTimeout(() => el.classList.add('hidden'), headshot ? 210 : 120);
+    }
+
+    const pop = this.root.querySelector('#dmg-pop');
+    if (pop) {
+      pop.textContent = headshot ? `HEADSHOT -${dmg}` : `-${dmg}`;
+      pop.className = `dmg-pop ${headshot ? 'hs' : ''}`;
+      window.clearTimeout(this.dmgPopTimer);
+      this.dmgPopTimer = window.setTimeout(() => pop.classList.add('hidden'), headshot ? 420 : 250);
+    }
   }
 
   private showBanner(text: string, sub: string, tone: 'sky' | 'gold' | 'danger'): void {
@@ -558,7 +615,7 @@ export class PlayStationView {
     if (!el) return;
     el.classList.remove('hidden');
     window.clearTimeout(this.damageFlashTimer);
-    this.damageFlashTimer = window.setTimeout(() => el.classList.add('hidden'), 240);
+    this.damageFlashTimer = window.setTimeout(() => el.classList.add('hidden'), 220);
   }
 
   private updateLockHint(): void {
@@ -586,8 +643,8 @@ export class PlayStationView {
   private enterAttractMode(): void {
     const top = this.store.getTopScore('ops90');
     const el = this.root.querySelector('#attract-top-score');
-    if (el) el.textContent = (top || 26450).toLocaleString();
-    this.engine.startMatch('C9_PRO_AI', 'ops90', true);
+    if (el) el.textContent = (top || 36450).toLocaleString();
+    this.engine.startMatch('C9_PRO_AI', 'ops90', 'veteran', true);
     this.syncOverlayVisibility();
   }
 
@@ -628,7 +685,11 @@ export class PlayStationView {
           <div class="mini-lb-row ${i === 0 ? 'top-one' : ''}">
             <span class="lb-rank">#${i + 1}</span>
             <div class="lb-player">
-              <strong>${this.escapeHtml(e.playerName)} ${e.bossDefeated ? '🎯' : ''}</strong>
+              <strong>
+                ${this.escapeHtml(e.playerName)}
+                <span class="diff-chip diff-${e.difficulty}">${e.difficulty.toUpperCase()}</span>
+                ${e.bossDefeated ? '🎯' : ''}
+              </strong>
               <small>${e.kills} KILLS · ${e.headshotPct}% HS · ${e.accuracyPct}% ACC</small>
             </div>
             <span class="lb-score">${e.score.toLocaleString()}</span>
@@ -650,15 +711,17 @@ export class PlayStationView {
     if (!el) return;
     const m = summary.metrics;
     const modeName = summary.mode === 'ops90' ? '90S FULL OPS' : '45S BLITZ OPS';
+    const diffCfg = DIFFICULTIES[summary.difficulty];
 
     el.innerHTML = `
       <div class="summary-card card-glass">
         <div class="summary-top">
           <div>
-            <div class="kicker">${modeName} · ${summary.survived ? 'EXTRACTION COMPLETE' : 'OPERATOR DOWN'}</div>
+            <div class="kicker">${modeName} · ${diffCfg.label} (${diffCfg.scoreMult}x) · ${summary.survived ? 'EXTRACTION COMPLETE' : 'OPERATOR DOWN'}</div>
             <h2 class="summary-player">${this.escapeHtml(summary.playerName)}</h2>
             <div class="tier-row">
               <span class="tier-badge tier-skyline-pro">${m.rank}</span>
+              <span class="diff-chip diff-${summary.difficulty}">${diffCfg.label}</span>
               <span class="archetype-badge">${m.archetype}</span>
               ${m.bossDefeated ? `<span class="record-badge">🎯 BOSS ELIMINATED!</span>` : ''}
               ${summary.isNewRecord ? `<span class="record-badge">🏆 NEW BOOTH #1!</span>` : ''}
@@ -692,13 +755,13 @@ export class PlayStationView {
               <div class="stat-box">
                 <span>CLUTCH & BOSS</span>
                 <strong>${m.bossDefeated ? 'SLAIN' : `${m.aces} ACES`}</strong>
-                <small>3D WebGL Booth Ops</small>
+                <small>Difficulty Multiplier: ${diffCfg.scoreMult}x</small>
               </div>
             </div>
 
             <div class="summary-actions">
-              <button class="btn btn-primary btn-lg" id="btn-play-again">🎯 REDEPLOY</button>
-              <button class="btn btn-outline" id="btn-next-player">👤 NEXT PLAYER</button>
+              <button class="btn btn-primary btn-lg" id="btn-play-again">🎯 REDEPLOY (${diffCfg.label})</button>
+              <button class="btn btn-outline" id="btn-next-player">👤 NEXT PLAYER / CHANGE DIFFICULTY</button>
               <button class="btn btn-stage" id="btn-download-card">⬇ SAVE COMBAT CARD (PNG)</button>
             </div>
           </div>
@@ -711,7 +774,7 @@ export class PlayStationView {
     el.querySelector('#btn-play-again')?.addEventListener('click', () => {
       this.lastUserActivityAt = Date.now();
       this.audio.unlock();
-      this.engine.startMatch(summary.playerName, summary.mode, false);
+      this.engine.startMatch(summary.playerName, summary.mode, summary.difficulty, false);
       this.syncOverlayVisibility();
       const canvas = this.root.querySelector<HTMLCanvasElement>('#arena-canvas');
       try {
@@ -746,11 +809,12 @@ export class PlayStationView {
 
   private updateHud(): void {
     const t = this.engine.getTelemetrySnapshot();
+    const diffCfg = DIFFICULTIES[this.engine.state === 'lobby' ? this.selectedDifficulty : t.difficulty];
 
     const scoreEl = this.root.querySelector('#hud-score');
     const timeEl = this.root.querySelector('#hud-time');
     const khsEl = this.root.querySelector('#hud-khs');
-    const waveEl = this.root.querySelector('#hud-wave');
+    const capsEl = this.root.querySelector('#hud-caps');
     const fillEl = this.root.querySelector<HTMLElement>('#timer-fill');
 
     if (scoreEl) scoreEl.textContent = t.score.toLocaleString();
@@ -765,7 +829,9 @@ export class PlayStationView {
       timeEl.classList.toggle('danger', this.engine.state === 'playing' && rem <= 15);
     }
     if (khsEl) khsEl.textContent = `${t.kills} / ${t.headshotPct}%`;
-    if (waveEl) waveEl.textContent = `${t.wave} / 3`;
+    if (capsEl) {
+      capsEl.textContent = `${t.groundAlive}/${diffCfg.maxGround} · ${t.airAlive}/${diffCfg.maxAir}`;
+    }
     if (fillEl) {
       const pct =
         this.engine.state === 'playing' ? (t.timeRemainingMs / t.totalDurationMs) * 100 : 100;
@@ -775,13 +841,30 @@ export class PlayStationView {
 
     if (this.engine.state !== 'playing') return;
 
-    // Sniper Scope overlay
+    // Dynamic crosshair bloom expansion
+    const bloom = Math.round(this.engine.crosshairSpread * 12);
+    const chT = this.root.querySelector<HTMLElement>('#ch-t');
+    const chB = this.root.querySelector<HTMLElement>('#ch-b');
+    const chL = this.root.querySelector<HTMLElement>('#ch-l');
+    const chR = this.root.querySelector<HTMLElement>('#ch-r');
+    if (chT && chB && chL && chR) {
+      chT.style.transform = `translateY(${-bloom}px)`;
+      chB.style.transform = `translateY(${bloom}px)`;
+      chL.style.transform = `translateX(${-bloom}px)`;
+      chR.style.transform = `translateX(${bloom}px)`;
+    }
+
+    const diffPill = this.root.querySelector('#fps-diff-pill');
+    if (diffPill) {
+      diffPill.textContent = `${diffCfg.label} · ${diffCfg.scoreMult}x · G≤${diffCfg.maxGround} A≤${diffCfg.maxAir}`;
+      diffPill.className = `diff-pill-hud diff-${diffCfg.id}`;
+    }
+
     const scoped = t.weaponId === 'operator' && t.adsActive && !t.reloading;
     this.root.querySelector('#sniper-scope')?.classList.toggle('hidden', !scoped);
     this.root.querySelector('#fps-crosshair')?.classList.toggle('hidden', scoped);
     this.root.querySelector('#bt-vig')?.classList.toggle('hidden', !t.bulletTimeActive);
 
-    // Boss HP bar
     const bossBar = this.root.querySelector('#fps-boss-bar');
     if (bossBar) {
       bossBar.classList.toggle('hidden', t.bossHpPct === null);
@@ -793,13 +876,12 @@ export class PlayStationView {
       }
     }
 
-    // Bottom left HP & Bullet Time
     const hpVal = this.root.querySelector('#fps-hp-val');
     const hpFill = this.root.querySelector<HTMLElement>('#fps-hp-fill');
-    if (hpVal) hpVal.textContent = String(t.hp);
+    if (hpVal) hpVal.textContent = `${t.hp} / ${t.maxHp}`;
     if (hpFill) {
       hpFill.style.width = `${Math.max(0, (t.hp / t.maxHp) * 100)}%`;
-      hpFill.classList.toggle('low', t.hp <= 30);
+      hpFill.classList.toggle('low', t.hp <= t.maxHp * 0.3);
     }
 
     const btVal = this.root.querySelector('#fps-bt-val');
@@ -809,7 +891,6 @@ export class PlayStationView {
     if (btFill) btFill.style.width = `${t.bulletTimeActive ? 100 : t.bulletTimeCharge}%`;
     btPanel?.classList.toggle('ready', t.bulletTimeCharge >= 100 || t.bulletTimeActive);
 
-    // Bottom right weapon & ammo
     const ammoEl = this.root.querySelector('#fps-ammo');
     const maxEl = this.root.querySelector('#fps-ammo-max');
     const relEl = this.root.querySelector('#fps-reload-tag');

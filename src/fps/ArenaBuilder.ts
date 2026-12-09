@@ -72,12 +72,12 @@ function makeBannerTexture(title: string, subtitle: string): THREE.CanvasTexture
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 72px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(title, 512, 130);
+  ctx.font = '900 56px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(title, 512, 124);
 
   ctx.fillStyle = '#38d6ff';
-  ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(subtitle, 512, 194);
+  ctx.font = '800 28px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(subtitle, 512, 186);
 
   return new THREE.CanvasTexture(c);
 }

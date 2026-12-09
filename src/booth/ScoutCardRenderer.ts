@@ -28,7 +28,7 @@ export function renderScoutCardDataUrl(summary: MatchSummary): string {
   ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
   const modeLabel = summary.mode === 'ops90' ? '90S FULL OPS' : '45S BLITZ OPS';
   ctx.fillText(
-    `${modeLabel}  •  BOOTH RANK #${summary.leaderboardRank}  •  HS ${summary.metrics.headshotPct}%`,
+    `${modeLabel}  •  ${summary.difficulty.toUpperCase()}  •  RANK #${summary.leaderboardRank}  •  HS ${summary.metrics.headshotPct}%`,
     84,
     152
   );

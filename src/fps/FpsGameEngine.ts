@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { SynthAudioEngine } from '../audio/SynthAudioEngine';
 import {
   computeScoutMetrics,
+  DIFFICULTIES,
   getModeDurationMs,
   getStreakMultiplier,
   WEAPONS,
 } from '../engine/ScoringSystem';
 import type {
+  DifficultyConfig,
+  DifficultyId,
   GameMode,
   LiveTelemetryPayload,
   MatchSummary,
@@ -14,16 +17,13 @@ import type {
   WeaponId,
 } from '../types';
 import { buildArena, type ArenaData } from './ArenaBuilder';
+import { buildBotModel, type BotKind, type BuiltBotModel } from './EnemyModelFactory';
 import { WeaponViewModel } from './WeaponViewModel';
-
-type BotKind = 'striker' | 'heavy' | 'drone' | 'boss';
 
 interface Bot3D {
   id: string;
   kind: BotKind;
-  group: THREE.Group;
-  bodyMesh: THREE.Mesh;
-  headMesh: THREE.Mesh;
+  model: BuiltBotModel;
   hp: number;
   maxHp: number;
   speed: number;
@@ -32,6 +32,7 @@ interface Bot3D {
   hoverY: number;
   strafeDir: number;
   strafeTimer: number;
+  walkPhase: number;
 }
 
 interface EnemyOrb3D {
@@ -54,7 +55,7 @@ interface Debris3D {
 }
 
 export interface FpsUiHooks {
-  onHitMarker?: (headshot: boolean, kill: boolean) => void;
+  onHitMarker?: (headshot: boolean, kill: boolean, dmg: number) => void;
   onBanner?: (text: string, sub: string, tone: 'sky' | 'gold' | 'danger') => void;
   onKillFeed?: (text: string, headshot: boolean) => void;
   onDamageFlash?: () => void;
@@ -73,26 +74,31 @@ export class FpsGameEngine {
   state: SessionState = 'lobby';
   isAttractMode = false;
   mode: GameMode = 'ops90';
+  difficulty: DifficultyId = 'rookie';
   playerName = 'SKY_OP';
+  mouseSensitivity = 1.0;
 
-  // Player physics
+  // Player physics & smooth recoil recovery
   pos = new THREE.Vector3(0, 1.7, 17);
   vel = new THREE.Vector3();
-  yaw = 0; // 0 looks toward -Z
+  yaw = 0;
   pitch = 0;
+  private recoilOffsetPitch = 0;
+  crosshairSpread = 0; // 0..1 dynamic bloom for UI
   eyeHeight = 1.7;
   grounded = true;
   slideTimerMs = 0;
   slideCooldownMs = 0;
   slideDir = new THREE.Vector3(0, 0, -1);
 
-  hp = 100;
-  maxHp = 100;
+  hp = 150;
+  maxHp = 150;
   invulnMs = 0;
+  private lastDamageAtMs = -10_000;
 
   // Weapons
   weaponId: WeaponId = 'vortex';
-  ammo: Record<WeaponId, number> = { vortex: 28, operator: 6, pulse12: 8 };
+  ammo: Record<WeaponId, number> = { vortex: 30, operator: 6, pulse12: 8 };
   fireCdMs = 0;
   reloadLeftMs = 0;
   reloadTotalMs = 0;
@@ -100,10 +106,10 @@ export class FpsGameEngine {
   adsHeld = false;
 
   // Bullet Time Ultimate
-  bulletTimeCharge = 35;
+  bulletTimeCharge = 40;
   bulletTimeLeftMs = 0;
 
-  // Match timers & stats
+  // Match stats
   elapsedMs = 0;
   score = 0;
   kills = 0;
@@ -121,7 +127,7 @@ export class FpsGameEngine {
 
   private rapidKillCount = 0;
   private rapidKillTimerMs = 0;
-  private nextSpawnAt = 400;
+  private nextSpawnAt = 300;
   private lastTelemetryAt = 0;
   private lastIntensityAt = 0;
   private intensityBucket = 0;
@@ -129,7 +135,6 @@ export class FpsGameEngine {
   private lastEvent?: { text: string; tone: 'sky' | 'gold' | 'danger'; at: number };
   private idSeq = 0;
 
-  // 3D dynamic pools
   private bots: Bot3D[] = [];
   private enemyOrbs: EnemyOrb3D[] = [];
   private tracers: Tracer3D[] = [];
@@ -140,7 +145,6 @@ export class FpsGameEngine {
   private hooks: FpsUiHooks;
   private topScoreProvider: () => number;
 
-  // Reusable shared geometries/materials for debris & orbs
   private debrisGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
   private orbGeo = new THREE.SphereGeometry(0.22, 10, 10);
   private orbMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
@@ -162,7 +166,7 @@ export class FpsGameEngine {
     });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(78, 16 / 9, 0.08, 180);
@@ -173,6 +177,18 @@ export class FpsGameEngine {
 
     this.resize(canvas.clientWidth || 1280, canvas.clientHeight || 720);
     this.updateCameraTransform();
+  }
+
+  getDiffConfig(): DifficultyConfig {
+    return DIFFICULTIES[this.difficulty];
+  }
+
+  getGroundCount(): number {
+    return this.bots.filter((b) => b.kind === 'striker' || b.kind === 'heavy').length;
+  }
+
+  getAirCount(): number {
+    return this.bots.filter((b) => b.kind === 'drone').length;
   }
 
   resize(w: number, h: number): void {
@@ -196,9 +212,10 @@ export class FpsGameEngine {
 
   applyMouseLook(dx: number, dy: number): void {
     if (this.state !== 'playing' || this.isAttractMode) return;
-    const sens = this.adsHeld && this.weaponId === 'operator' ? 0.00095 : this.adsHeld ? 0.0014 : 0.0021;
+    const base = this.adsHeld && this.weaponId === 'operator' ? 0.00085 : this.adsHeld ? 0.0013 : 0.0019;
+    const sens = base * this.mouseSensitivity;
     this.yaw -= dx * sens;
-    this.pitch = Math.max(-1.38, Math.min(1.38, this.pitch - dy * sens));
+    this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - dy * sens));
     this.viewModel.addMouseSway(dx, dy);
   }
 
@@ -207,7 +224,7 @@ export class FpsGameEngine {
     this.weaponId = id;
     this.reloadLeftMs = 0;
     this.reloadTotalMs = 0;
-    this.fireCdMs = 180;
+    this.fireCdMs = 140;
     this.viewModel.setWeapon(id);
     this.emitTelemetry(true);
   }
@@ -234,7 +251,7 @@ export class FpsGameEngine {
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.slideDir.copy(fwd);
     this.slideTimerMs = 460;
-    this.slideCooldownMs = 900;
+    this.slideCooldownMs = 850;
     if (!this.isAttractMode) this.audio.playSlide();
   }
 
@@ -247,25 +264,35 @@ export class FpsGameEngine {
     if (!this.isAttractMode) this.audio.playBulletTime();
   }
 
-  startMatch(playerName: string, mode: GameMode, attract = false): void {
+  startMatch(
+    playerName: string,
+    mode: GameMode,
+    difficulty: DifficultyId = 'rookie',
+    attract = false
+  ): void {
     this.clearWorldEntities();
     this.playerName = playerName.trim().toUpperCase().slice(0, 14) || 'SKY_OP';
     this.mode = mode;
+    this.difficulty = difficulty;
     this.isAttractMode = attract;
     this.state = 'playing';
 
+    const cfg = this.getDiffConfig();
     this.pos.set(0, 1.7, 17);
     this.vel.set(0, 0, 0);
     this.yaw = 0;
     this.pitch = 0;
+    this.recoilOffsetPitch = 0;
+    this.crosshairSpread = 0;
     this.eyeHeight = 1.7;
     this.grounded = true;
     this.slideTimerMs = 0;
     this.slideCooldownMs = 0;
 
-    this.hp = 100;
-    this.maxHp = 100;
+    this.hp = cfg.playerMaxHp;
+    this.maxHp = cfg.playerMaxHp;
     this.invulnMs = 0;
+    this.lastDamageAtMs = -10_000;
 
     this.weaponId = 'vortex';
     this.viewModel.setWeapon('vortex');
@@ -280,7 +307,7 @@ export class FpsGameEngine {
     this.triggerHeld = false;
     this.adsHeld = false;
 
-    this.bulletTimeCharge = 35;
+    this.bulletTimeCharge = 40;
     this.bulletTimeLeftMs = 0;
 
     this.elapsedMs = 0;
@@ -316,11 +343,12 @@ export class FpsGameEngine {
     this.pos.set(0, 4.2, 18);
     this.yaw = 0;
     this.pitch = -0.14;
+    this.recoilOffsetPitch = 0;
     this.emitTelemetry(true);
   }
 
   private clearWorldEntities(): void {
-    for (const b of this.bots) this.scene.remove(b.group);
+    for (const b of this.bots) this.scene.remove(b.model.group);
     this.bots = [];
     for (const o of this.enemyOrbs) this.scene.remove(o.mesh);
     this.enemyOrbs = [];
@@ -349,6 +377,29 @@ export class FpsGameEngine {
     return this.bots.find((b) => b.kind === 'boss');
   }
 
+  /**
+   * Gentle headshot magnetism for ROOKIE / VETERAN (disabled on NIGHTMARE):
+   * nudges single-bullet ray slightly toward a visible enemy's head when already very close.
+   */
+  private applyGentleAimAssist(baseDir: THREE.Vector3, maxAngleRad: number): THREE.Vector3 {
+    if (maxAngleRad <= 0 || this.bots.length === 0) return baseDir;
+    let bestDir: THREE.Vector3 | null = null;
+    let bestAng = maxAngleRad;
+
+    const headWorld = new THREE.Vector3();
+    for (const b of this.bots) {
+      b.model.headTarget.getWorldPosition(headWorld);
+      const toHead = headWorld.clone().sub(this.camera.position).normalize();
+      const ang = baseDir.angleTo(toHead);
+      if (ang < bestAng) {
+        bestAng = ang;
+        bestDir = toHead;
+      }
+    }
+    if (!bestDir) return baseDir;
+    return baseDir.clone().lerp(bestDir, 0.68).normalize();
+  }
+
   fireOnce(): void {
     if (this.state !== 'playing') return;
     if (this.fireCdMs > 0 || this.reloadLeftMs > 0) return;
@@ -360,23 +411,24 @@ export class FpsGameEngine {
       return;
     }
 
+    const diff = this.getDiffConfig();
     this.ammo[this.weaponId] -= 1;
     this.fireCdMs = spec.fireRateMs;
     this.shotsFired += 1;
 
-    // Camera recoil & viewmodel muzzle flash
-    this.pitch = Math.min(1.38, this.pitch + spec.recoilKick * (this.adsHeld ? 0.65 : 1.0));
-    this.screenShake = Math.max(this.screenShake, spec.recoilKick * 3.8);
-    this.viewModel.triggerFire(spec.recoilKick, spec.tracerColor);
+    // Self-recovering recoil impulse + tactile crosshair bloom
+    const kick = spec.recoilKick * (this.adsHeld ? 0.6 : 1.0);
+    this.recoilOffsetPitch = Math.min(0.11, this.recoilOffsetPitch + kick);
+    this.crosshairSpread = Math.min(1, this.crosshairSpread + (spec.id === 'pulse12' ? 0.75 : 0.35));
+    this.screenShake = Math.max(this.screenShake, kick * 2.8);
+    this.viewModel.triggerFire(kick, spec.tracerColor);
     if (!this.isAttractMode) this.audio.playShot(this.weaponId);
 
-    // Collect shootable meshes: all bot heads & bodies + arena walls for occlusion
     const targets: THREE.Object3D[] = [...this.arena.worldMeshes];
     for (const b of this.bots) {
-      targets.push(b.headMesh, b.bodyMesh);
+      targets.push(...b.model.hitMeshes);
     }
 
-    // Muzzle world origin for crisp 3D laser tracer
     const muzzleWorld = new THREE.Vector3(
       this.adsHeld ? 0 : 0.22,
       this.adsHeld ? -0.06 : -0.17,
@@ -387,15 +439,20 @@ export class FpsGameEngine {
     let anyHit = false;
     let anyHeadshot = false;
     let anyKill = false;
+    let totalDmg = 0;
 
     for (let p = 0; p < spec.pellets; p++) {
-      const dir = new THREE.Vector3(
+      let dir = new THREE.Vector3(
         (Math.random() - 0.5) * spread * 2,
         (Math.random() - 0.5) * spread * 2,
         -1
       )
         .normalize()
         .applyQuaternion(this.camera.quaternion);
+
+      if (spec.pellets === 1 && !this.isAttractMode) {
+        dir = this.applyGentleAimAssist(dir, diff.aimAssistRad);
+      }
 
       this.raycaster.set(this.camera.position, dir);
       this.raycaster.far = 95;
@@ -407,7 +464,6 @@ export class FpsGameEngine {
       for (const h of hits) {
         const ud = h.object.userData as { botId?: string; zone?: 'head' | 'body' };
         if (!ud.botId) {
-          // Hit wall/cover — stops non-piercing shots
           endPoint = h.point.clone();
           this.spawnImpactSparks(endPoint, 0x7dd3fc, 4);
           break;
@@ -423,7 +479,12 @@ export class FpsGameEngine {
         const dmg = Math.round(spec.damage * (isHead ? spec.headshotMult : 1));
         bot.hp -= dmg;
         bot.hitFlashMs = 110;
+        totalDmg += dmg;
         if (bot.kind === 'boss') this.bossDamageDealt += dmg;
+
+        // Show & update overhead 3D HP bar
+        bot.model.hpBarGroup.visible = bot.hp > 0 && bot.hp < bot.maxHp;
+        bot.model.hpBarFill.scale.x = Math.max(0.01, bot.hp / bot.maxHp);
 
         anyHit = true;
         if (isHead) anyHeadshot = true;
@@ -442,7 +503,7 @@ export class FpsGameEngine {
 
     if (anyHit) {
       this.shotsHit += 1;
-      this.hooks.onHitMarker?.(anyHeadshot, anyKill);
+      this.hooks.onHitMarker?.(anyHeadshot, anyKill, totalDmg);
       if (!this.isAttractMode) this.audio.playHitMarker(anyHeadshot);
     }
 
@@ -456,15 +517,16 @@ export class FpsGameEngine {
     if (idx === -1) return;
     this.bots.splice(idx, 1);
 
-    const deathPos = bot.group.position.clone().add(new THREE.Vector3(0, 1.0, 0));
-    this.scene.remove(bot.group);
+    const deathPos = bot.model.group.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+    this.scene.remove(bot.model.group);
 
+    const diff = this.getDiffConfig();
     this.kills += 1;
     if (isHeadshot) this.headshots += 1;
     this.streak += 1;
     this.maxStreak = Math.max(this.maxStreak, this.streak);
     this.rapidKillCount += 1;
-    this.rapidKillTimerMs = 3_200;
+    this.rapidKillTimerMs = 3_400;
     this.intensityBucket += isHeadshot ? 26 : 16;
 
     const isSliding = this.slideTimerMs > 0;
@@ -476,18 +538,20 @@ export class FpsGameEngine {
       bot.kind === 'boss' ? 4_500 : bot.kind === 'heavy' ? 420 : bot.kind === 'drone' ? 360 : 250;
     const hsBonus = isHeadshot ? 1.65 : 1.0;
     const styleBonus = (isSliding ? 250 : 0) + (isAirborne ? 300 : 0);
-    const pts = Math.round(base * hsBonus * getStreakMultiplier(this.streak)) + styleBonus;
+    const pts = Math.round(
+      (base * hsBonus * getStreakMultiplier(this.streak) + styleBonus) * diff.scoreMult
+    );
     this.score += pts;
 
-    // Charge Bullet Time & slightly heal shield on headshot!
-    this.bulletTimeCharge = Math.min(100, this.bulletTimeCharge + (isHeadshot ? 16 : 9));
-    if (isHeadshot && this.hp < this.maxHp) {
-      this.hp = Math.min(this.maxHp, this.hp + 5);
+    // Charge Bullet Time & difficulty-scaled kill/headshot shield heal!
+    this.bulletTimeCharge = Math.min(100, this.bulletTimeCharge + (isHeadshot ? 17 : 10));
+    const heal = isHeadshot ? diff.headshotHealHp : diff.killHealHp;
+    if (heal > 0 && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + heal);
     }
 
-    // Voxel shatter 3D explosion!
     const shatterColor = bot.kind === 'boss' ? 0xfbbf24 : isHeadshot ? 0xfde047 : 0x38d6ff;
-    this.spawnShatterDebris(deathPos, shatterColor, bot.kind === 'boss' ? 38 : 12);
+    this.spawnShatterDebris(deathPos, shatterColor, bot.kind === 'boss' ? 40 : 12);
 
     const tagParts = [
       bot.kind.toUpperCase(),
@@ -503,15 +567,15 @@ export class FpsGameEngine {
       this.hooks.onBanner?.('🏆 APEX SENTINEL ELIMINATED!', `+${pts.toLocaleString()} BOSS BONUS`, 'gold');
       this.lastEvent = { text: `${this.playerName} DESTROYED APEX SENTINEL!`, tone: 'gold', at: Date.now() };
       if (!this.isAttractMode) this.audio.playBossKill();
-    } else {
-      if (!this.isAttractMode) this.audio.playKill(this.streak, isHeadshot);
+    } else if (!this.isAttractMode) {
+      this.audio.playKill(this.streak, isHeadshot);
     }
 
     if (this.rapidKillCount === 3 || this.rapidKillCount === 4 || this.rapidKillCount === 5) {
       const label =
         this.rapidKillCount === 5 ? '🔥 ACE!! (5K)' : this.rapidKillCount === 4 ? 'QUADRA KILL!' : 'TRIPLE KILL!';
       if (this.rapidKillCount === 5) this.aces += 1;
-      const bonus = this.rapidKillCount * 220;
+      const bonus = Math.round(this.rapidKillCount * 220 * diff.scoreMult);
       this.score += bonus;
       this.hooks.onBanner?.(label, `+${bonus} MULTIKILL BONUS`, this.rapidKillCount >= 5 ? 'gold' : 'sky');
       this.lastEvent = { text: `${this.playerName} HIT ${label}`, tone: 'gold', at: Date.now() };
@@ -524,7 +588,6 @@ export class FpsGameEngine {
     const rawSec = rawDt / 1000;
 
     if (this.state === 'lobby') {
-      // Smooth orbital cinematic camera flyover of the 3D arena while in lobby!
       const t = performance.now() * 0.00025;
       this.camera.position.set(Math.cos(t) * 19, 8.2, Math.sin(t) * 19);
       this.camera.lookAt(0, 2.2, -2);
@@ -539,7 +602,7 @@ export class FpsGameEngine {
       return;
     }
 
-    // Bullet time slows enemies & projectiles while keeping player crisp!
+    const diff = this.getDiffConfig();
     const worldScale = this.bulletTimeLeftMs > 0 ? 0.35 : 1.0;
     if (this.bulletTimeLeftMs > 0) this.bulletTimeLeftMs = Math.max(0, this.bulletTimeLeftMs - rawDt);
 
@@ -550,14 +613,27 @@ export class FpsGameEngine {
     this.fireCdMs = Math.max(0, this.fireCdMs - rawDt);
     this.invulnMs = Math.max(0, this.invulnMs - rawDt);
     this.slideCooldownMs = Math.max(0, this.slideCooldownMs - rawDt);
-    this.screenShake = Math.max(0, this.screenShake - rawSec * 2.5);
+    this.screenShake = Math.max(0, this.screenShake - rawSec * 2.8);
+
+    // Smooth recoil & crosshair recovery
+    this.recoilOffsetPitch *= Math.max(0, 1 - rawSec * 12);
+    if (this.recoilOffsetPitch < 0.0005) this.recoilOffsetPitch = 0;
+    this.crosshairSpread = Math.max(0, this.crosshairSpread - rawSec * 3.8);
+
+    // Out-of-combat shield regen on Rookie & Veteran
+    if (
+      diff.shieldRegenPerSec > 0 &&
+      this.hp < this.maxHp &&
+      this.elapsedMs - this.lastDamageAtMs > 2_800
+    ) {
+      this.hp = Math.min(this.maxHp, this.hp + diff.shieldRegenPerSec * rawSec);
+    }
 
     if (this.rapidKillTimerMs > 0) {
       this.rapidKillTimerMs -= rawDt;
       if (this.rapidKillTimerMs <= 0) this.rapidKillCount = 0;
     }
 
-    // Reload progress
     let reloadProgress: number | null = null;
     if (this.reloadLeftMs > 0) {
       this.reloadLeftMs = Math.max(0, this.reloadLeftMs - rawDt);
@@ -567,25 +643,21 @@ export class FpsGameEngine {
       }
     }
 
-    // Attract Mode AI Pro FPS Autopilot
     if (this.isAttractMode) {
       this.stepAttractFpsAI(rawSec);
     }
 
-    // Auto-fire if holding trigger on automatic weapon
     if (this.triggerHeld && WEAPONS[this.weaponId].automatic) {
       this.fireOnce();
     }
 
-    // Player movement & 3D collision
     this.updatePlayerMovement(rawSec, rawDt);
 
-    // Smooth FOV interpolation (ADS zoom vs Slide wide FOV vs Normal 78)
     const spec = WEAPONS[this.weaponId];
     const targetFov = this.adsHeld
       ? spec.adsFov
       : this.slideTimerMs > 0
-        ? 92
+        ? 91
         : this.bulletTimeLeftMs > 0
           ? 84
           : 78;
@@ -594,18 +666,15 @@ export class FpsGameEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    // Spawn waves & Boss
     if (this.elapsedMs >= this.nextSpawnAt) {
       this.spawnWave();
     }
 
-    // Update 3D world entities
     this.updateBots(worldDt, worldSec);
     this.updateEnemyOrbs(worldSec);
     this.updateTracers(rawSec);
     this.updateDebris(rawSec);
 
-    // Update 3D First-Person Weapon Viewmodel
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
     this.viewModel.update(
       rawSec,
@@ -618,7 +687,6 @@ export class FpsGameEngine {
 
     this.updateCameraTransform();
 
-    // Sample intensity bars for Stage TV
     if (this.elapsedMs - this.lastIntensityAt >= 750) {
       this.lastIntensityAt = this.elapsedMs;
       this.recentIntensity.push(Math.min(100, 16 + this.intensityBucket));
@@ -626,10 +694,9 @@ export class FpsGameEngine {
       this.intensityBucket = Math.round(this.intensityBucket * 0.25);
     }
 
-    // End of match check
     if (this.elapsedMs >= this.getTotalDurationMs()) {
       if (this.isAttractMode) {
-        this.startMatch('C9_PRO_AI', 'ops90', true);
+        this.startMatch('C9_PRO_AI', 'ops90', this.difficulty, true);
       } else {
         this.finishMatch(true);
       }
@@ -656,28 +723,25 @@ export class FpsGameEngine {
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(right);
 
-      const maxSpd = this.adsHeld ? 5.6 : 9.4;
+      const maxSpd = this.adsHeld ? 5.8 : 9.6;
       if (move.lengthSq() > 0) {
         move.normalize().multiplyScalar(maxSpd);
-        this.vel.x += (move.x - this.vel.x) * Math.min(1, dtSec * 14);
-        this.vel.z += (move.z - this.vel.z) * Math.min(1, dtSec * 14);
+        this.vel.x += (move.x - this.vel.x) * Math.min(1, dtSec * 15);
+        this.vel.z += (move.z - this.vel.z) * Math.min(1, dtSec * 15);
       } else {
-        this.vel.x *= Math.max(0, 1 - dtSec * 11);
-        this.vel.z *= Math.max(0, 1 - dtSec * 11);
+        this.vel.x *= Math.max(0, 1 - dtSec * 12);
+        this.vel.z *= Math.max(0, 1 - dtSec * 12);
       }
       this.eyeHeight += (1.7 - this.eyeHeight) * Math.min(1, dtSec * 12);
     }
 
-    // Jump
     if (this.keys.has('Space') && this.grounded) {
-      this.vel.y = 8.4;
+      this.vel.y = 8.6;
       this.grounded = false;
     }
 
-    // Gravity
     this.vel.y -= 22.5 * dtSec;
 
-    // Horizontal collision against arena walls & obstacles
     const radius = 0.55;
     const footY = this.pos.y - this.eyeHeight;
 
@@ -695,7 +759,6 @@ export class FpsGameEngine {
       this.vel.z = 0;
     }
 
-    // Vertical floor & elevated platform landing
     const supportY = this.getSupportFloorY(this.pos.x, this.pos.z, footY, radius);
     this.pos.y += this.vel.y * dtSec;
     if (this.pos.y - this.eyeHeight <= supportY) {
@@ -706,7 +769,6 @@ export class FpsGameEngine {
       this.grounded = false;
     }
 
-    // Check glowing Jump Pads!
     for (const pad of this.arena.jumpPads) {
       if (this.grounded && Math.hypot(this.pos.x - pad.x, this.pos.z - pad.z) < pad.radius) {
         this.vel.y = pad.boostY;
@@ -719,7 +781,6 @@ export class FpsGameEngine {
   private collidesHorizontal(x: number, z: number, footY: number, r: number): boolean {
     if (x < -22.8 || x > 22.8 || z < -22.8 || z > 22.8) return true;
     for (const c of this.arena.colliders) {
-      // Allow stepping smoothly onto platforms up to 0.75m above feet, or walking on top
       if (footY >= c.maxY - 0.15 || footY + 1.8 <= c.minY) continue;
       if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
         return true;
@@ -741,186 +802,170 @@ export class FpsGameEngine {
   }
 
   private updateCameraTransform(): void {
-    const shakeX = this.screenShake > 0.01 ? (Math.random() - 0.5) * this.screenShake * 0.22 : 0;
-    const shakeY = this.screenShake > 0.01 ? (Math.random() - 0.5) * this.screenShake * 0.22 : 0;
+    const shakeX = this.screenShake > 0.01 ? (Math.random() - 0.5) * this.screenShake * 0.18 : 0;
+    const shakeY = this.screenShake > 0.01 ? (Math.random() - 0.5) * this.screenShake * 0.18 : 0;
     this.camera.position.set(this.pos.x + shakeX, this.pos.y + shakeY, this.pos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
-    this.camera.rotation.x = this.pitch;
+    this.camera.rotation.x = Math.max(-1.42, Math.min(1.42, this.pitch + this.recoilOffsetPitch));
     this.camera.rotation.z = this.slideTimerMs > 0 ? -0.055 : 0;
   }
 
+  /**
+   * Spawns ground & airborne enemies under STRICT separate concurrent caps
+   * defined by the active difficulty (e.g., Rookie: max 3 ground / max 1 air).
+   */
   private spawnWave(): void {
+    const diff = this.getDiffConfig();
     const wave = this.getWave();
-    const regularCount = this.bots.filter((b) => b.kind !== 'boss').length;
 
     if (wave === 3 && !this.bossSpawned) {
       this.bossSpawned = true;
-      this.spawnBot('boss', new THREE.Vector3(0, 4.8, -11));
-      this.hooks.onBanner?.('⚠ APEX SENTINEL DEPLOYED', 'AIM FOR THE GOLDEN CORE FOR 2.5x CRIT!', 'danger');
+      this.spawnBot('boss', new THREE.Vector3(0, 5.2, -11));
+      this.hooks.onBanner?.('⚠ APEX SENTINEL DEPLOYED', 'SHOOT THE PULSING GOLDEN CORE (2.5x CRIT)!', 'danger');
       this.lastEvent = { text: 'APEX SENTINEL 3D BOSS ENTERED!', tone: 'danger', at: Date.now() };
       if (!this.isAttractMode) this.audio.playBossSpawn();
     }
 
-    const cap = wave === 1 ? 6 : wave === 2 ? 8 : 6;
-    if (regularCount < cap) {
-      const toSpawn = Math.min(3, cap - regularCount);
-      for (let i = 0; i < toSpawn; i++) {
-        const sp = this.arena.spawnPoints[Math.floor(Math.random() * this.arena.spawnPoints.length)].clone();
-        sp.x += (Math.random() - 0.5) * 3;
-        sp.z += (Math.random() - 0.5) * 3;
-        const r = Math.random();
-        const kind: BotKind =
-          wave === 1
-            ? r < 0.7 ? 'striker' : 'drone'
-            : r < 0.45 ? 'striker' : r < 0.75 ? 'drone' : 'heavy';
-        this.spawnBot(kind, sp);
-      }
+    // 1. Independently enforce GROUND cap (striker + heavy)
+    const groundAlive = this.getGroundCount();
+    const groundRoom = Math.max(0, diff.maxGround - groundAlive);
+    const groundBatch = Math.min(groundRoom, this.difficulty === 'nightmare' ? 3 : 2);
+    for (let i = 0; i < groundBatch; i++) {
+      const sp = this.pickFarSpawnPoint();
+      const spawnHeavy = wave >= 2 && Math.random() < diff.heavyRatio;
+      this.spawnBot(spawnHeavy ? 'heavy' : 'striker', sp);
     }
 
-    this.nextSpawnAt = this.elapsedMs + (wave === 1 ? 2_400 : 2_100);
+    // 2. Independently enforce AIR cap (drone)
+    const airAlive = this.getAirCount();
+    const airRoom = Math.max(0, diff.maxAir - airAlive);
+    const airBatch = Math.min(airRoom, this.difficulty === 'nightmare' ? 2 : 1);
+    for (let i = 0; i < airBatch; i++) {
+      const sp = this.pickFarSpawnPoint();
+      this.spawnBot('drone', sp);
+    }
+
+    this.nextSpawnAt = this.elapsedMs + diff.spawnIntervalMs;
+  }
+
+  private pickFarSpawnPoint(): THREE.Vector3 {
+    const candidates = this.arena.spawnPoints.filter((sp) => sp.distanceTo(this.pos) > 12);
+    const list = candidates.length > 0 ? candidates : this.arena.spawnPoints;
+    const sp = list[Math.floor(Math.random() * list.length)].clone();
+    sp.x = Math.max(-21, Math.min(21, sp.x + (Math.random() - 0.5) * 3.5));
+    sp.z = Math.max(-21, Math.min(21, sp.z + (Math.random() - 0.5) * 3.5));
+    return sp;
   }
 
   private spawnBot(kind: BotKind, pos: THREE.Vector3): void {
+    const diff = this.getDiffConfig();
     const id = `bot_${++this.idSeq}`;
-    const group = new THREE.Group();
-    group.position.copy(pos);
+    const model = buildBotModel(id, kind, diff.headHitboxScale);
+    model.group.position.copy(pos);
 
-    let bodyMesh: THREE.Mesh;
-    let headMesh: THREE.Mesh;
-    let hp = 90;
-    let speed = 4.3;
+    let hp = Math.round(90 * diff.enemyHpMult);
+    let speed = 4.2 * diff.enemySpeedMult;
     let hoverY = 0;
 
     if (kind === 'boss') {
-      hp = this.mode === 'ops90' ? 920 : 620;
-      speed = 3.2;
+      const baseBoss = this.mode === 'ops90' ? 920 : 620;
+      hp = Math.round(baseBoss * diff.bossHpMult);
+      speed = 3.1 * diff.enemySpeedMult;
       hoverY = 5.2;
-
-      const shellMat = new THREE.MeshStandardMaterial({
-        color: 0x1e1b2e,
-        emissive: 0x3b0718,
-        metalness: 0.75,
-        roughness: 0.25,
-      });
-      bodyMesh = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), shellMat);
-      bodyMesh.userData = { botId: id, zone: 'body' };
-      group.add(bodyMesh);
-
-      const coreMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-      headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.92, 16, 16), coreMat);
-      headMesh.position.set(0, 0, 1.35);
-      headMesh.userData = { botId: id, zone: 'head' };
-      group.add(headMesh);
-
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(2.85, 0.14, 10, 32),
-        new THREE.MeshBasicMaterial({ color: 0xff2e63 })
-      );
-      group.add(ring);
     } else if (kind === 'drone') {
-      hp = 72;
-      speed = 5.4;
-      hoverY = 4.2 + Math.random() * 2.5;
-      group.position.y = hoverY;
-
-      bodyMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.75, 0.55, 0.36, 12),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
-      );
-      bodyMesh.userData = { botId: id, zone: 'body' };
-      group.add(bodyMesh);
-
-      headMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.42, 12, 12),
-        new THREE.MeshBasicMaterial({ color: 0x38d6ff })
-      );
-      headMesh.position.set(0, 0.12, 0.45);
-      headMesh.userData = { botId: id, zone: 'head' };
-      group.add(headMesh);
-    } else {
-      const isHeavy = kind === 'heavy';
-      hp = isHeavy ? 210 : 88;
-      speed = isHeavy ? 2.8 : 4.5;
-      const scale = isHeavy ? 1.28 : 1.0;
-
-      const armorMat = new THREE.MeshStandardMaterial({
-        color: isHeavy ? 0x3b173f : 0x1f2d45,
-        emissive: isHeavy ? 0x240928 : 0x091426,
-        metalness: 0.6,
-        roughness: 0.35,
-      });
-      bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88 * scale, 1.32 * scale, 0.54 * scale), armorMat);
-      bodyMesh.position.y = 0.85 * scale;
-      bodyMesh.userData = { botId: id, zone: 'body' };
-      group.add(bodyMesh);
-
-      // Glowing visor head — crisp readable headshot target!
-      const headMat = new THREE.MeshBasicMaterial({ color: isHeavy ? 0xfbbf24 : 0xff3b5c });
-      headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.35 * scale, 14, 14), headMat);
-      headMesh.position.y = 1.78 * scale;
-      headMesh.userData = { botId: id, zone: 'head' };
-      group.add(headMesh);
-
-      // Accent neon chest strip
-      const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65 * scale, 0.14 * scale, 0.58 * scale),
-        new THREE.MeshBasicMaterial({ color: isHeavy ? 0xc084fc : 0xff4d6d })
-      );
-      strip.position.y = 1.05 * scale;
-      group.add(strip);
+      hp = Math.round(72 * diff.enemyHpMult);
+      speed = 5.0 * diff.enemySpeedMult;
+      hoverY = 4.3 + Math.random() * 2.2;
+      model.group.position.y = hoverY;
+    } else if (kind === 'heavy') {
+      hp = Math.round(205 * diff.enemyHpMult);
+      speed = 2.7 * diff.enemySpeedMult;
     }
 
-    this.scene.add(group);
+    this.scene.add(model.group);
     this.bots.push({
       id,
       kind,
-      group,
-      bodyMesh,
-      headMesh,
+      model,
       hp,
       maxHp: hp,
       speed,
-      fireCdMs: 1_100 + Math.random() * 1_100,
+      fireCdMs: (1_300 + Math.random() * 900) * diff.enemyFireIntervalMult,
       hitFlashMs: 0,
       hoverY,
       strafeDir: Math.random() < 0.5 ? 1 : -1,
-      strafeTimer: 1.5 + Math.random() * 2,
+      strafeTimer: 1.6 + Math.random() * 1.8,
+      walkPhase: Math.random() * Math.PI * 2,
     });
   }
 
   private updateBots(dtMs: number, dtSec: number): void {
     const pPos = this.pos;
+    const diff = this.getDiffConfig();
 
     for (const b of this.bots) {
-      // Hit white flash feedback
+      // Hit white flash across armor materials
       if (b.hitFlashMs > 0) {
         b.hitFlashMs -= dtMs;
-        (b.bodyMesh.material as THREE.MeshStandardMaterial).emissive?.setHex(
-          b.hitFlashMs > 0 ? 0x66ccff : b.kind === 'boss' ? 0x3b0718 : 0x091426
-        );
+        const flashHex = b.hitFlashMs > 0 ? 0x55ccff : b.kind === 'boss' ? 0x3b0718 : 0x0a1628;
+        for (const m of b.model.bodyMaterials) {
+          m.emissive.setHex(flashHex);
+        }
       }
 
-      const toPlayer = new THREE.Vector3(pPos.x - b.group.position.x, 0, pPos.z - b.group.position.z);
+      // Keep overhead HP bar facing player
+      if (b.model.hpBarGroup.visible) {
+        b.model.hpBarGroup.lookAt(this.camera.position);
+      }
+
+      // Animate articulated model parts!
+      const anim = b.model.animParts;
+      if (anim.leftLeg && anim.rightLeg) {
+        b.walkPhase += dtSec * (b.speed * 2.1);
+        const swing = Math.sin(b.walkPhase) * 0.42;
+        anim.leftLeg.rotation.x = swing;
+        anim.rightLeg.rotation.x = -swing;
+      }
+      if (anim.rotors) {
+        for (const rot of anim.rotors) rot.rotation.y += dtSec * 22;
+      }
+      if (anim.rings) {
+        anim.rings[0].rotation.z += dtSec * 1.4;
+        anim.rings[0].rotation.y += dtSec * 0.9;
+        anim.rings[1].rotation.z -= dtSec * 1.8;
+        anim.rings[1].rotation.x += dtSec * 1.1;
+      }
+      if (anim.pylons) {
+        anim.pylons.rotation.y += dtSec * 1.1;
+      }
+      if (anim.core) {
+        const pulse = 1 + Math.sin(this.elapsedMs * 0.008) * 0.14;
+        anim.core.scale.setScalar(pulse);
+      }
+
+      const grp = b.model.group;
+      const toPlayer = new THREE.Vector3(pPos.x - grp.position.x, 0, pPos.z - grp.position.z);
       const dist = Math.max(0.1, toPlayer.length());
       toPlayer.divideScalar(dist);
 
-      // Face player smoothly
-      b.group.lookAt(pPos.x, b.kind === 'drone' || b.kind === 'boss' ? pPos.y : b.group.position.y, pPos.z);
+      grp.lookAt(pPos.x, b.kind === 'drone' || b.kind === 'boss' ? pPos.y : grp.position.y, pPos.z);
 
       if (b.kind === 'boss') {
-        const t = this.elapsedMs * 0.0009;
-        b.group.position.x += (Math.cos(t) * 11 - b.group.position.x) * Math.min(1, dtSec * 1.8);
-        b.group.position.z += (-8 + Math.sin(t * 1.4) * 6 - b.group.position.z) * Math.min(1, dtSec * 1.8);
-        b.group.position.y = b.hoverY + Math.sin(this.elapsedMs * 0.003) * 0.6;
+        const t = this.elapsedMs * 0.00085 * diff.enemySpeedMult;
+        grp.position.x += (Math.cos(t) * 11 - grp.position.x) * Math.min(1, dtSec * 1.8);
+        grp.position.z += (-8 + Math.sin(t * 1.35) * 6 - grp.position.z) * Math.min(1, dtSec * 1.8);
+        grp.position.y = b.hoverY + Math.sin(this.elapsedMs * 0.003) * 0.6;
 
         b.fireCdMs -= dtMs;
         if (b.fireCdMs <= 0) {
-          b.fireCdMs = 1_550;
-          const aim = pPos.clone().sub(b.group.position).normalize();
-          for (const spread of [-0.14, 0, 0.14]) {
-            const d = aim.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread);
-            this.spawnEnemyOrb(b.group.position.clone(), d.multiplyScalar(17.5));
+          b.fireCdMs = 1_650 * diff.enemyFireIntervalMult;
+          const aim = pPos.clone().sub(grp.position).normalize();
+          const count = diff.bossVolleyCount;
+          const half = Math.floor(count / 2);
+          for (let k = -half; k <= half; k++) {
+            const d = aim.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), k * 0.12);
+            this.spawnEnemyOrb(grp.position.clone(), d.multiplyScalar(diff.enemyOrbSpeed * 1.15));
           }
         }
         continue;
@@ -929,29 +974,29 @@ export class FpsGameEngine {
       b.strafeTimer -= dtSec;
       if (b.strafeTimer <= 0) {
         b.strafeDir *= -1;
-        b.strafeTimer = 1.4 + Math.random() * 1.8;
+        b.strafeTimer = 1.5 + Math.random() * 1.8;
       }
 
       const side = new THREE.Vector3(-toPlayer.z * b.strafeDir, 0, toPlayer.x * b.strafeDir);
-      const approach = dist > 11 ? 0.85 : dist < 6 ? -0.5 : 0.15;
+      const approach = dist > 12 ? 0.85 : dist < 6.5 ? -0.45 : 0.12;
       const move = toPlayer.multiplyScalar(approach).addScaledVector(side, 0.72).normalize();
 
-      const nx = Math.max(-21.5, Math.min(21.5, b.group.position.x + move.x * b.speed * dtSec));
-      const nz = Math.max(-21.5, Math.min(21.5, b.group.position.z + move.z * b.speed * dtSec));
-      if (b.kind === 'drone' || !this.collidesHorizontal(nx, nz, b.group.position.y, 0.6)) {
-        b.group.position.x = nx;
-        b.group.position.z = nz;
+      const nx = Math.max(-21.5, Math.min(21.5, grp.position.x + move.x * b.speed * dtSec));
+      const nz = Math.max(-21.5, Math.min(21.5, grp.position.z + move.z * b.speed * dtSec));
+      if (b.kind === 'drone' || !this.collidesHorizontal(nx, nz, grp.position.y, 0.65)) {
+        grp.position.x = nx;
+        grp.position.z = nz;
       }
       if (b.kind === 'drone') {
-        b.group.position.y = b.hoverY + Math.sin(this.elapsedMs * 0.004 + b.group.position.x) * 0.55;
+        grp.position.y = b.hoverY + Math.sin(this.elapsedMs * 0.0038 + grp.position.x) * 0.5;
       }
 
       b.fireCdMs -= dtMs;
       if (b.fireCdMs <= 0 && dist < 34) {
-        b.fireCdMs = b.kind === 'heavy' ? 1_650 : 2_100 + Math.random() * 800;
-        const origin = b.group.position.clone().add(new THREE.Vector3(0, b.kind === 'drone' ? 0 : 1.4, 0));
+        b.fireCdMs = (b.kind === 'heavy' ? 1_750 : 2_200 + Math.random() * 800) * diff.enemyFireIntervalMult;
+        const origin = grp.position.clone().add(new THREE.Vector3(0, b.kind === 'drone' ? 0 : 1.38, 0));
         const aim = pPos.clone().sub(origin).normalize();
-        this.spawnEnemyOrb(origin, aim.multiplyScalar(b.kind === 'heavy' ? 15.5 : 13.5));
+        this.spawnEnemyOrb(origin, aim.multiplyScalar(diff.enemyOrbSpeed));
       }
     }
   }
@@ -960,11 +1005,13 @@ export class FpsGameEngine {
     const mesh = new THREE.Mesh(this.orbGeo, this.orbMat);
     mesh.position.copy(origin);
     this.scene.add(mesh);
-    this.enemyOrbs.push({ mesh, vel, life: 3.4 });
+    this.enemyOrbs.push({ mesh, vel, life: 3.6 });
   }
 
   private updateEnemyOrbs(dtSec: number): void {
     const alive: EnemyOrb3D[] = [];
+    const dmg = this.getDiffConfig().enemyDamage;
+
     for (const o of this.enemyOrbs) {
       o.life -= dtSec;
       o.mesh.position.addScaledVector(o.vel, dtSec);
@@ -979,10 +1026,9 @@ export class FpsGameEngine {
         continue;
       }
 
-      // Hit player check
-      if (this.invulnMs <= 0 && o.mesh.position.distanceTo(this.pos) < 0.88) {
+      if (this.invulnMs <= 0 && o.mesh.position.distanceTo(this.pos) < 0.85) {
         this.scene.remove(o.mesh);
-        this.damagePlayer(12);
+        this.damagePlayer(dmg);
         continue;
       }
 
@@ -994,9 +1040,10 @@ export class FpsGameEngine {
   private damagePlayer(amount: number): void {
     if (this.isAttractMode) return;
     this.hp = Math.max(0, this.hp - amount);
-    this.invulnMs = 450;
+    this.invulnMs = this.difficulty === 'rookie' ? 650 : 420;
+    this.lastDamageAtMs = this.elapsedMs;
     this.streak = 0;
-    this.screenShake = Math.max(this.screenShake, 0.35);
+    this.screenShake = Math.max(this.screenShake, 0.3);
     this.hooks.onDamageFlash?.();
     this.audio.playDamage();
     if (this.hp <= 0) {
@@ -1095,7 +1142,6 @@ export class FpsGameEngine {
   private stepAttractFpsAI(dtSec: number): void {
     if (this.bulletTimeCharge >= 100) this.triggerBulletTime();
 
-    // Smooth circular strafe in arena
     const t = this.elapsedMs * 0.00055;
     const goalX = Math.cos(t) * 12;
     const goalZ = Math.sin(t) * 12;
@@ -1103,11 +1149,10 @@ export class FpsGameEngine {
     this.pos.z += (goalZ - this.pos.z) * Math.min(1, dtSec * 1.4);
 
     if (this.bots.length === 0) return;
-    // Lock onto nearest bot's head smoothly & tap fire!
     let target = this.bots[0];
     let bestD = Infinity;
     for (const b of this.bots) {
-      const d = b.group.position.distanceTo(this.pos);
+      const d = b.model.group.position.distanceTo(this.pos);
       if (d < bestD) {
         bestD = d;
         target = b;
@@ -1115,7 +1160,7 @@ export class FpsGameEngine {
     }
 
     const headWorld = new THREE.Vector3();
-    target.headMesh.getWorldPosition(headWorld);
+    target.model.headTarget.getWorldPosition(headWorld);
     const diff = headWorld.sub(this.camera.position);
     const targetYaw = Math.atan2(-diff.x, -diff.z);
     const horiz = Math.hypot(diff.x, diff.z);
@@ -1139,7 +1184,7 @@ export class FpsGameEngine {
     if (document.pointerLockElement) {
       document.exitPointerLock();
     }
-    if (survived) this.score += 1_000;
+    if (survived) this.score += Math.round(1_000 * this.getDiffConfig().scoreMult);
 
     const metrics = computeScoutMetrics({
       mode: this.mode,
@@ -1163,6 +1208,7 @@ export class FpsGameEngine {
       id: `ops_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       playerName: this.playerName,
       mode: this.mode,
+      difficulty: this.difficulty,
       score: this.score,
       timestamp: Date.now(),
       metrics,
@@ -1188,11 +1234,12 @@ export class FpsGameEngine {
       isAttractMode: this.isAttractMode,
       playerName: this.playerName,
       mode: this.mode,
+      difficulty: this.difficulty,
       score: this.score,
       timeRemainingMs: this.getTimeRemainingMs(),
       totalDurationMs: this.getTotalDurationMs(),
       wave: this.getWave(),
-      hp: this.hp,
+      hp: Math.round(this.hp),
       maxHp: this.maxHp,
       weaponName: spec.name,
       weaponId: this.weaponId,
@@ -1207,6 +1254,8 @@ export class FpsGameEngine {
       headshotPct,
       accuracyPct,
       streak: this.streak,
+      groundAlive: this.getGroundCount(),
+      airAlive: this.getAirCount(),
       bossHpPct: boss ? Math.max(0, Math.round((boss.hp / boss.maxHp) * 100)) : null,
       recentIntensity: this.recentIntensity.slice(-14),
       lastEvent: this.lastEvent,

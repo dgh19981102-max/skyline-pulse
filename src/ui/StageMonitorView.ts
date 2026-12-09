@@ -147,7 +147,7 @@ export class StageMonitorView {
         <div class="stage-row ${i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : ''} ${this.celebration?.id === e.id ? 'just-scored' : ''}">
           <div class="st-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}</div>
           <div class="st-player">
-            <strong>${this.escapeHtml(e.playerName)} ${e.bossDefeated ? '🎯' : ''}</strong>
+            <strong>${this.escapeHtml(e.playerName)} <span class="diff-chip diff-${e.difficulty}">${e.difficulty.toUpperCase()}</span> ${e.bossDefeated ? '🎯' : ''}</strong>
             <small>${e.rank} · ${e.archetype}</small>
           </div>
           <div class="st-metric"><span>HS%</span><strong style="color:#fbbf24">${e.headshotPct}%</strong></div>
@@ -196,7 +196,7 @@ export class StageMonitorView {
         <div class="live-head">
           <span class="live-dot"></span>
           <span>${t.isAttractMode ? 'LIVE 3D AI SHOWCASE' : 'LIVE ON 3D BOOTH STATION'}</span>
-          <span class="phase-tag ${t.bossHpPct !== null ? 'phase-clutch' : ''}">WAVE ${t.wave} · ${t.weaponName}</span>
+          <span class="phase-tag ${t.bossHpPct !== null ? 'phase-clutch' : ''}">${t.difficulty.toUpperCase()} · W${t.wave} · ${t.weaponName}</span>
         </div>
 
         <div class="live-score-row">
