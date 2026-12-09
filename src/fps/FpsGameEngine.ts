@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Line, LineBasicMaterial, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, Raycaster, RingGeometry, Scene, SphereGeometry, Vector3, WebGLRenderer } from 'three';
 import { SynthAudioEngine } from '../audio/SynthAudioEngine';
 import {
   applyScoreWithCap,
@@ -40,45 +40,45 @@ interface Bot3D {
 interface PowerUp3D {
   id: string;
   kind: PowerUpKind;
-  group: THREE.Group;
-  coreMesh: THREE.Mesh;
-  hitMesh: THREE.Mesh;
+  group: Group;
+  coreMesh: Mesh;
+  hitMesh: Mesh;
   baseY: number;
   lifeMs: number;
 }
 
 interface Barrel3D {
   id: string;
-  spawnPos: THREE.Vector3;
-  group: THREE.Group;
-  hitMesh: THREE.Mesh;
+  spawnPos: Vector3;
+  group: Group;
+  hitMesh: Mesh;
   alive: boolean;
   respawnTimerMs: number;
 }
 
 interface BlastSphere3D {
-  mesh: THREE.Mesh;
+  mesh: Mesh;
   life: number;
   maxLife: number;
   maxScale: number;
 }
 
 interface EnemyOrb3D {
-  mesh: THREE.Mesh;
-  vel: THREE.Vector3;
+  mesh: Mesh;
+  vel: Vector3;
   life: number;
 }
 
 interface Tracer3D {
-  line: THREE.Line;
+  line: Line;
   life: number;
   maxLife: number;
 }
 
 interface Debris3D {
-  mesh: THREE.Mesh;
-  vel: THREE.Vector3;
-  rot: THREE.Vector3;
+  mesh: Mesh;
+  vel: Vector3;
+  rot: Vector3;
   life: number;
 }
 
@@ -99,9 +99,9 @@ export interface FpsUiHooks {
 }
 
 export class FpsGameEngine {
-  readonly renderer: THREE.WebGLRenderer;
-  readonly scene: THREE.Scene;
-  readonly camera: THREE.PerspectiveCamera;
+  readonly renderer: WebGLRenderer;
+  readonly scene: Scene;
+  readonly camera: PerspectiveCamera;
   readonly viewModel: WeaponViewModel;
   readonly arena: ArenaData;
   readonly audio: SynthAudioEngine;
@@ -114,8 +114,8 @@ export class FpsGameEngine {
   mouseSensitivity = 1.0;
 
   // Player physics & smooth recoil recovery
-  pos = new THREE.Vector3(0, 1.7, 25);
-  vel = new THREE.Vector3();
+  pos = new Vector3(0, 1.7, 25);
+  vel = new Vector3();
   yaw = 0;
   pitch = 0;
   private recoilOffsetPitch = 0;
@@ -124,7 +124,7 @@ export class FpsGameEngine {
   grounded = true;
   slideTimerMs = 0;
   slideCooldownMs = 0;
-  slideDir = new THREE.Vector3(0, 0, -1);
+  slideDir = new Vector3(0, 0, -1);
   private speedPadSoundCdMs = 0;
 
   hp = 150;
@@ -184,22 +184,22 @@ export class FpsGameEngine {
   private enemyOrbs: EnemyOrb3D[] = [];
   private tracers: Tracer3D[] = [];
   private debris: Debris3D[] = [];
-  private raycaster = new THREE.Raycaster();
+  private raycaster = new Raycaster();
   private keys = new Set<string>();
   private screenShake = 0;
   private hooks: FpsUiHooks;
   private topScoreProvider: () => number;
 
-  private debrisGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-  private orbGeo = new THREE.SphereGeometry(0.22, 10, 10);
-  private orbMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+  private debrisGeo = new BoxGeometry(0.24, 0.24, 0.24);
+  private orbGeo = new SphereGeometry(0.22, 10, 10);
+  private orbMat = new MeshBasicMaterial({ color: 0xff3b5c });
   /** Shared pooled materials by color hex — zero WebGL material leak during 12h booth runs */
-  private sharedColorMats = new Map<number, THREE.MeshBasicMaterial>();
+  private sharedColorMats = new Map<number, MeshBasicMaterial>();
 
-  private getPooledMat(colorHex: number): THREE.MeshBasicMaterial {
+  private getPooledMat(colorHex: number): MeshBasicMaterial {
     let mat = this.sharedColorMats.get(colorHex);
     if (!mat) {
-      mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      mat = new MeshBasicMaterial({ color: colorHex });
       this.sharedColorMats.set(colorHex, mat);
     }
     return mat;
@@ -215,17 +215,19 @@ export class FpsGameEngine {
     this.hooks = hooks;
     this.topScoreProvider = topScoreProvider;
 
-    this.renderer = new THREE.WebGLRenderer({
+    this.renderer = new WebGLRenderer({
       canvas,
       antialias: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.24;
 
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(78, 16 / 9, 0.08, 220);
+    this.scene = new Scene();
+    this.camera = new PerspectiveCamera(78, 16 / 9, 0.08, 220);
     this.scene.add(this.camera);
 
     this.arena = buildArena(this.scene);
@@ -237,27 +239,29 @@ export class FpsGameEngine {
   }
 
   private initBarrels(): void {
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const bodyMat = new MeshStandardMaterial({
       color: 0xb91c1c,
       emissive: 0x450a0a,
       metalness: 0.65,
       roughness: 0.35,
     });
-    const bandMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    const bandMat = new MeshBasicMaterial({ color: 0xf97316 });
 
     for (const sp of this.arena.barrelSpawns) {
       const id = `barrel_${++this.idSeq}`;
-      const group = new THREE.Group();
+      const group = new Group();
       group.position.copy(sp);
 
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.48, 14), bodyMat);
+      const cyl = new Mesh(new CylinderGeometry(0.56, 0.56, 1.48, 14), bodyMat);
       cyl.position.y = 0.74;
+      cyl.castShadow = true;
+      cyl.receiveShadow = true;
       cyl.userData = { barrelId: id };
-      const band1 = new THREE.Mesh(new THREE.CylinderGeometry(0.59, 0.59, 0.16, 14), bandMat);
+      const band1 = new Mesh(new CylinderGeometry(0.59, 0.59, 0.16, 14), bandMat);
       band1.position.y = 0.42;
-      const band2 = new THREE.Mesh(new THREE.CylinderGeometry(0.59, 0.59, 0.16, 14), bandMat);
+      const band2 = new Mesh(new CylinderGeometry(0.59, 0.59, 0.16, 14), bandMat);
       band2.position.y = 1.08;
-      const capGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 12), bandMat);
+      const capGlow = new Mesh(new CylinderGeometry(0.32, 0.32, 0.08, 12), bandMat);
       capGlow.position.y = 1.5;
 
       group.add(cyl, band1, band2, capGlow);
@@ -350,7 +354,7 @@ export class FpsGameEngine {
     if (this.state !== 'playing' || !this.grounded || this.slideCooldownMs > 0 || this.slideTimerMs > 0) {
       return;
     }
-    const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const fwd = new Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.slideDir.copy(fwd);
     this.slideTimerMs = 480;
     this.slideCooldownMs = 820;
@@ -507,12 +511,12 @@ export class FpsGameEngine {
     return this.bots.find((b) => b.kind === 'boss');
   }
 
-  private applyGentleAimAssist(baseDir: THREE.Vector3, maxAngleRad: number): THREE.Vector3 {
+  private applyGentleAimAssist(baseDir: Vector3, maxAngleRad: number): Vector3 {
     if (maxAngleRad <= 0 || this.bots.length === 0) return baseDir;
-    let bestDir: THREE.Vector3 | null = null;
+    let bestDir: Vector3 | null = null;
     let bestAng = maxAngleRad;
 
-    const headWorld = new THREE.Vector3();
+    const headWorld = new Vector3();
     for (const b of this.bots) {
       b.model.headTarget.getWorldPosition(headWorld);
       const toHead = headWorld.clone().sub(this.camera.position).normalize();
@@ -553,12 +557,12 @@ export class FpsGameEngine {
     if (!this.isAttractMode) this.audio.playShot(this.weaponId);
 
     // Shootable objects: walls + bots + explosive barrels + glowing power-ups (shoot to activate!)
-    const targets: THREE.Object3D[] = [...this.arena.worldMeshes];
+    const targets: Object3D[] = [...this.arena.worldMeshes];
     for (const b of this.bots) targets.push(...b.model.hitMeshes);
     for (const br of this.barrels) if (br.alive) targets.push(br.hitMesh);
     for (const pu of this.powerUps) targets.push(pu.hitMesh);
 
-    const muzzleWorld = new THREE.Vector3(
+    const muzzleWorld = new Vector3(
       this.adsHeld ? 0 : 0.22,
       this.adsHeld ? -0.06 : -0.17,
       -0.75
@@ -571,7 +575,7 @@ export class FpsGameEngine {
     let totalDmg = 0;
 
     for (let p = 0; p < spec.pellets; p++) {
-      let dir = new THREE.Vector3(
+      let dir = new Vector3(
         (Math.random() - 0.5) * spread * 2,
         (Math.random() - 0.5) * spread * 2,
         -1
@@ -678,7 +682,7 @@ export class FpsGameEngine {
     barrel.group.visible = false;
     barrel.respawnTimerMs = 14_000;
 
-    const center = barrel.spawnPos.clone().add(new THREE.Vector3(0, 0.9, 0));
+    const center = barrel.spawnPos.clone().add(new Vector3(0, 0.9, 0));
     this.screenShake = Math.max(this.screenShake, 0.48);
     this.spawnBlastSphere(center, 0xf97316, 9.5, 0.36);
     this.spawnShatterDebris(center, 0xf97316, 22);
@@ -726,26 +730,26 @@ export class FpsGameEngine {
     const id = `pu_${++this.idSeq}`;
 
     const colorHex = kind === 'shield' ? 0x38d6ff : kind === 'emp' ? 0xc084fc : 0xfbbf24;
-    const group = new THREE.Group();
+    const group = new Group();
     group.position.set(sp.x, sp.y + 1.25, sp.z);
 
     // Tall semi-transparent beacon beam so player can spot power-ups across the 66m arena!
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.45, 7.5, 12, 1, true),
-      new THREE.MeshBasicMaterial({
+    const beam = new Mesh(
+      new CylinderGeometry(0.18, 0.45, 7.5, 12, 1, true),
+      new MeshBasicMaterial({
         color: colorHex,
         transparent: true,
         opacity: 0.22,
-        side: THREE.DoubleSide,
+        side: DoubleSide,
       })
     );
     beam.position.y = 2.6;
     group.add(beam);
 
     // Glowing floor ring
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.6, 1.05, 20),
-      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide })
+    const ring = new Mesh(
+      new RingGeometry(0.6, 1.05, 20),
+      new MeshBasicMaterial({ color: colorHex, side: DoubleSide })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = -1.2;
@@ -754,20 +758,20 @@ export class FpsGameEngine {
     // Distinct 3D spinning crystal core
     const geo =
       kind === 'shield'
-        ? new THREE.OctahedronGeometry(0.58, 0)
+        ? new OctahedronGeometry(0.58, 0)
         : kind === 'emp'
-          ? new THREE.IcosahedronGeometry(0.56, 0)
-          : new THREE.BoxGeometry(0.7, 0.7, 0.7);
-    const coreMesh = new THREE.Mesh(
+          ? new IcosahedronGeometry(0.56, 0)
+          : new BoxGeometry(0.7, 0.7, 0.7);
+    const coreMesh = new Mesh(
       geo,
-      new THREE.MeshBasicMaterial({ color: colorHex })
+      new MeshBasicMaterial({ color: colorHex })
     );
     group.add(coreMesh);
 
     // Generous invisible hitbox for shooting power-ups from afar!
-    const hitMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.95, 10, 10),
-      new THREE.MeshBasicMaterial({ visible: false })
+    const hitMesh = new Mesh(
+      new SphereGeometry(0.95, 10, 10),
+      new MeshBasicMaterial({ visible: false })
     );
     hitMesh.userData = { powerUpId: id };
     group.add(hitMesh);
@@ -866,10 +870,10 @@ export class FpsGameEngine {
     }
   }
 
-  private spawnBlastSphere(center: THREE.Vector3, colorHex: number, maxScale: number, maxLife: number): void {
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 20, 14),
-      new THREE.MeshBasicMaterial({
+  private spawnBlastSphere(center: Vector3, colorHex: number, maxScale: number, maxLife: number): void {
+    const mesh = new Mesh(
+      new SphereGeometry(1, 20, 14),
+      new MeshBasicMaterial({
         color: colorHex,
         transparent: true,
         opacity: 0.45,
@@ -886,7 +890,7 @@ export class FpsGameEngine {
     if (idx === -1) return;
     this.bots.splice(idx, 1);
 
-    const deathPos = bot.model.group.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+    const deathPos = bot.model.group.position.clone().add(new Vector3(0, 1.1, 0));
     this.scene.remove(bot.model.group);
 
     const diff = this.getDiffConfig();
@@ -1130,20 +1134,20 @@ export class FpsGameEngine {
       if (bs.life <= 0) {
         this.scene.remove(bs.mesh);
         bs.mesh.geometry.dispose();
-        (bs.mesh.material as THREE.Material).dispose();
+        (bs.mesh.material as Material).dispose();
         continue;
       }
       const p = 1 - bs.life / bs.maxLife;
       bs.mesh.scale.setScalar(1 + p * bs.maxScale);
-      (bs.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.55;
+      (bs.mesh.material as MeshBasicMaterial).opacity = (1 - p) * 0.55;
       next.push(bs);
     }
     this.blastSpheres = next;
   }
 
   private updatePlayerMovement(dtSec: number, dtMs: number): void {
-    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const forward = new Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
     if (this.slideTimerMs > 0) {
       this.slideTimerMs = Math.max(0, this.slideTimerMs - dtMs);
@@ -1151,7 +1155,7 @@ export class FpsGameEngine {
       this.vel.z = this.slideDir.z * 16.0;
       this.eyeHeight += (0.95 - this.eyeHeight) * Math.min(1, dtSec * 16);
     } else {
-      const move = new THREE.Vector3();
+      const move = new Vector3();
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) move.add(forward);
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) move.sub(forward);
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
@@ -1283,7 +1287,7 @@ export class FpsGameEngine {
 
     if (wave === 3 && !this.bossSpawned) {
       this.bossSpawned = true;
-      this.spawnBot('boss', new THREE.Vector3(0, 6.2, -14));
+      this.spawnBot('boss', new Vector3(0, 6.2, -14));
       this.hooks.onBanner?.('⚠ APEX SENTINEL DEPLOYED', 'SHOOT THE PULSING GOLDEN CORE (2.5x CRIT)!', 'danger');
       this.lastEvent = { text: 'APEX SENTINEL 3D BOSS ENTERED!', tone: 'danger', at: Date.now() };
       if (!this.isAttractMode) this.audio.playBossSpawn();
@@ -1309,7 +1313,7 @@ export class FpsGameEngine {
     this.nextSpawnAt = this.elapsedMs + diff.spawnIntervalMs;
   }
 
-  private pickFarSpawnPoint(): THREE.Vector3 {
+  private pickFarSpawnPoint(): Vector3 {
     const candidates = this.arena.spawnPoints.filter((sp) => sp.distanceTo(this.pos) > 14);
     const list = candidates.length > 0 ? candidates : this.arena.spawnPoints;
     const sp = list[Math.floor(Math.random() * list.length)].clone();
@@ -1319,7 +1323,7 @@ export class FpsGameEngine {
     return sp;
   }
 
-  private spawnBot(kind: BotKind, pos: THREE.Vector3): void {
+  private spawnBot(kind: BotKind, pos: Vector3): void {
     const diff = this.getDiffConfig();
     const id = `bot_${++this.idSeq}`;
     const model = buildBotModel(id, kind, diff.headHitboxScale);
@@ -1399,7 +1403,7 @@ export class FpsGameEngine {
       if (anim.core) anim.core.scale.setScalar(1 + Math.sin(this.elapsedMs * 0.008) * 0.14);
 
       const grp = b.model.group;
-      const toPlayer = new THREE.Vector3(pPos.x - grp.position.x, 0, pPos.z - grp.position.z);
+      const toPlayer = new Vector3(pPos.x - grp.position.x, 0, pPos.z - grp.position.z);
       const dist = Math.max(0.1, toPlayer.length());
       toPlayer.divideScalar(dist);
 
@@ -1418,7 +1422,7 @@ export class FpsGameEngine {
           const count = diff.bossVolleyCount;
           const half = Math.floor(count / 2);
           for (let k = -half; k <= half; k++) {
-            const d = aim.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), k * 0.12);
+            const d = aim.clone().applyAxisAngle(new Vector3(0, 1, 0), k * 0.12);
             this.spawnEnemyOrb(grp.position.clone(), d.multiplyScalar(diff.enemyOrbSpeed * 1.15));
           }
         }
@@ -1431,7 +1435,7 @@ export class FpsGameEngine {
         b.strafeTimer = 1.5 + Math.random() * 1.8;
       }
 
-      const side = new THREE.Vector3(-toPlayer.z * b.strafeDir, 0, toPlayer.x * b.strafeDir);
+      const side = new Vector3(-toPlayer.z * b.strafeDir, 0, toPlayer.x * b.strafeDir);
       const approach = dist > 14 ? 0.85 : dist < 7 ? -0.45 : 0.12;
       const move = toPlayer.multiplyScalar(approach).addScaledVector(side, 0.72).normalize();
 
@@ -1452,15 +1456,15 @@ export class FpsGameEngine {
       b.fireCdMs -= dtMs;
       if (b.fireCdMs <= 0 && dist < 44) {
         b.fireCdMs = (b.kind === 'heavy' ? 1_750 : 2_200 + Math.random() * 800) * diff.enemyFireIntervalMult;
-        const origin = grp.position.clone().add(new THREE.Vector3(0, b.kind === 'drone' ? 0 : 1.38, 0));
+        const origin = grp.position.clone().add(new Vector3(0, b.kind === 'drone' ? 0 : 1.38, 0));
         const aim = pPos.clone().sub(origin).normalize();
         this.spawnEnemyOrb(origin, aim.multiplyScalar(diff.enemyOrbSpeed));
       }
     }
   }
 
-  private spawnEnemyOrb(origin: THREE.Vector3, vel: THREE.Vector3): void {
-    const mesh = new THREE.Mesh(this.orbGeo, this.orbMat);
+  private spawnEnemyOrb(origin: Vector3, vel: Vector3): void {
+    const mesh = new Mesh(this.orbGeo, this.orbMat);
     mesh.position.copy(origin);
     this.scene.add(mesh);
     this.enemyOrbs.push({ mesh, vel, life: 4.0 });
@@ -1531,10 +1535,10 @@ export class FpsGameEngine {
     }
   }
 
-  private spawnTracer(start: THREE.Vector3, end: THREE.Vector3, colorHex: number, maxLife: number): void {
-    const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
-    const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
-    const line = new THREE.Line(geo, mat);
+  private spawnTracer(start: Vector3, end: Vector3, colorHex: number, maxLife: number): void {
+    const geo = new BufferGeometry().setFromPoints([start, end]);
+    const mat = new LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+    const line = new Line(geo, mat);
     this.scene.add(line);
     this.tracers.push({ line, life: maxLife, maxLife });
   }
@@ -1546,46 +1550,46 @@ export class FpsGameEngine {
       if (t.life <= 0) {
         this.scene.remove(t.line);
         t.line.geometry.dispose();
-        (t.line.material as THREE.Material).dispose();
+        (t.line.material as Material).dispose();
         continue;
       }
-      (t.line.material as THREE.LineBasicMaterial).opacity = t.life / t.maxLife;
+      (t.line.material as LineBasicMaterial).opacity = t.life / t.maxLife;
       next.push(t);
     }
     this.tracers = next;
   }
 
-  private spawnImpactSparks(point: THREE.Vector3, colorHex: number, count: number): void {
+  private spawnImpactSparks(point: Vector3, colorHex: number, count: number): void {
     const mat = this.getPooledMat(colorHex);
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(this.debrisGeo, mat);
+      const m = new Mesh(this.debrisGeo, mat);
       m.scale.setScalar(0.35);
       m.position.copy(point);
       this.scene.add(m);
       this.debris.push({
         mesh: m,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 9, 2 + Math.random() * 6, (Math.random() - 0.5) * 9),
-        rot: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+        vel: new Vector3((Math.random() - 0.5) * 9, 2 + Math.random() * 6, (Math.random() - 0.5) * 9),
+        rot: new Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
         life: 0.35 + Math.random() * 0.25,
       });
     }
   }
 
-  private spawnShatterDebris(origin: THREE.Vector3, colorHex: number, count: number): void {
+  private spawnShatterDebris(origin: Vector3, colorHex: number, count: number): void {
     const mat = this.getPooledMat(colorHex);
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(this.debrisGeo, mat);
+      const m = new Mesh(this.debrisGeo, mat);
       m.scale.setScalar(0.65 + Math.random() * 0.8);
       m.position.copy(origin);
       this.scene.add(m);
       this.debris.push({
         mesh: m,
-        vel: new THREE.Vector3(
+        vel: new Vector3(
           (Math.random() - 0.5) * 14,
           4 + Math.random() * 9,
           (Math.random() - 0.5) * 14
         ),
-        rot: new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12),
+        rot: new Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12),
         life: 0.75 + Math.random() * 0.55,
       });
     }
@@ -1639,7 +1643,7 @@ export class FpsGameEngine {
       }
     }
 
-    const headWorld = new THREE.Vector3();
+    const headWorld = new Vector3();
     target.model.headTarget.getWorldPosition(headWorld);
     const diff = headWorld.sub(this.camera.position);
     const targetYaw = Math.atan2(-diff.x, -diff.z);

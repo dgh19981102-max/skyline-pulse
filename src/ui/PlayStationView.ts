@@ -264,7 +264,7 @@ export class PlayStationView {
                     </button>
                     <button class="diff-btn diff-nightmare" data-diff="nightmare">
                       <div class="diff-head"><strong>🔴 NIGHTMARE</strong><span>1.5x · UNLIMITED</span></div>
-                      <small>G≤8 · A≤4 · 1.5x DMG · No Heal · 8s Temp Shield Only</small>
+                      <small>G≤8 · A≤4 · 1.2x DMG · No Heal · 8s Temp Shield Only</small>
                     </button>
                   </div>
                 </div>

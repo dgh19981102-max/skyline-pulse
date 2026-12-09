@@ -1,41 +1,41 @@
-import * as THREE from 'three';
+import { BoxGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PlaneGeometry, SphereGeometry, TorusGeometry } from 'three';
 
 export type BotKind = 'striker' | 'heavy' | 'drone' | 'boss';
 
 export interface BuiltBotModel {
-  group: THREE.Group;
-  hitMeshes: THREE.Object3D[];
-  headTarget: THREE.Object3D;
-  bodyMaterials: THREE.MeshStandardMaterial[];
-  hpBarGroup: THREE.Group;
-  hpBarFill: THREE.Mesh;
+  group: Group;
+  hitMeshes: Object3D[];
+  headTarget: Object3D;
+  bodyMaterials: MeshStandardMaterial[];
+  hpBarGroup: Group;
+  hpBarFill: Mesh;
   /** Animated sub-parts updated every frame */
   animParts: {
-    leftLeg?: THREE.Object3D;
-    rightLeg?: THREE.Object3D;
-    rotors?: THREE.Object3D[];
-    rings?: THREE.Object3D[];
-    pylons?: THREE.Object3D;
-    core?: THREE.Object3D;
+    leftLeg?: Object3D;
+    rightLeg?: Object3D;
+    rotors?: Object3D[];
+    rings?: Object3D[];
+    pylons?: Object3D;
+    core?: Object3D;
   };
 }
 
-function createHpBar(width: number, yPos: number): { group: THREE.Group; fill: THREE.Mesh } {
-  const group = new THREE.Group();
+function createHpBar(width: number, yPos: number): { group: Group; fill: Mesh } {
+  const group = new Group();
   group.position.set(0, yPos, 0);
   group.visible = false;
 
-  const bg = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, 0.13),
-    new THREE.MeshBasicMaterial({ color: 0x050914, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+  const bg = new Mesh(
+    new PlaneGeometry(width, 0.13),
+    new MeshBasicMaterial({ color: 0x050914, transparent: true, opacity: 0.85, side: DoubleSide })
   );
   group.add(bg);
 
-  const fillGeo = new THREE.PlaneGeometry(width - 0.06, 0.08);
+  const fillGeo = new PlaneGeometry(width - 0.06, 0.08);
   fillGeo.translate((width - 0.06) * 0.5, 0, 0);
-  const fill = new THREE.Mesh(
+  const fill = new Mesh(
     fillGeo,
-    new THREE.MeshBasicMaterial({ color: 0x38d6ff, side: THREE.DoubleSide })
+    new MeshBasicMaterial({ color: 0x38d6ff, side: DoubleSide })
   );
   fill.position.set(-(width - 0.06) * 0.5, 0, 0.01);
   group.add(fill);
@@ -55,45 +55,47 @@ export function buildBotModel(
   kind: BotKind,
   headHitboxScale: number
 ): BuiltBotModel {
-  const group = new THREE.Group();
-  const hitMeshes: THREE.Object3D[] = [];
-  const bodyMaterials: THREE.MeshStandardMaterial[] = [];
+  const group = new Group();
+  const hitMeshes: Object3D[] = [];
+  const bodyMaterials: MeshStandardMaterial[] = [];
   const animParts: BuiltBotModel['animParts'] = {};
 
-  const tagBody = (m: THREE.Object3D) => {
+  const tagBody = (m: Object3D) => {
     m.userData = { botId: id, zone: 'body' };
+    m.castShadow = true;
     hitMeshes.push(m);
   };
-  const tagHead = (m: THREE.Object3D) => {
+  const tagHead = (m: Object3D) => {
     m.userData = { botId: id, zone: 'head' };
+    if (m instanceof Mesh && (m.material as MeshBasicMaterial).visible !== false) m.castShadow = true;
     hitMeshes.push(m);
   };
 
   if (kind === 'striker') {
-    const armorMat = new THREE.MeshStandardMaterial({
+    const armorMat = new MeshStandardMaterial({
       color: 0x1e2c44,
       emissive: 0x0a1628,
       metalness: 0.7,
       roughness: 0.3,
     });
-    const darkJoint = new THREE.MeshStandardMaterial({
+    const darkJoint = new MeshStandardMaterial({
       color: 0x0f172a,
       metalness: 0.65,
       roughness: 0.4,
     });
-    const visorMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
-    const glowTrim = new THREE.MeshBasicMaterial({ color: 0x38d6ff });
+    const visorMat = new MeshBasicMaterial({ color: 0xff3b5c });
+    const glowTrim = new MeshBasicMaterial({ color: 0x38d6ff });
     bodyMaterials.push(armorMat);
 
     // Animated bipedal legs
     const makeLeg = (xOff: number) => {
-      const legPivot = new THREE.Group();
+      const legPivot = new Group();
       legPivot.position.set(xOff, 0.78, 0);
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.44, 0.24), darkJoint);
+      const thigh = new Mesh(new BoxGeometry(0.22, 0.44, 0.24), darkJoint);
       thigh.position.y = -0.2;
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.28), armorMat);
+      const shin = new Mesh(new BoxGeometry(0.24, 0.44, 0.28), armorMat);
       shin.position.set(0, -0.56, 0.03);
-      const kneeGlow = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.3), glowTrim);
+      const kneeGlow = new Mesh(new BoxGeometry(0.16, 0.08, 0.3), glowTrim);
       kneeGlow.position.set(0, -0.38, 0.04);
       legPivot.add(thigh, shin, kneeGlow);
       tagBody(shin);
@@ -106,13 +108,13 @@ export function buildBotModel(
     animParts.rightLeg = rightLeg;
 
     // Pelvis & sloped armored torso
-    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.34), darkJoint);
+    const pelvis = new Mesh(new BoxGeometry(0.56, 0.22, 0.34), darkJoint);
     pelvis.position.y = 0.84;
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.68, 0.44), armorMat);
+    const torso = new Mesh(new BoxGeometry(0.72, 0.68, 0.44), armorMat);
     torso.position.y = 1.28;
-    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.38, 0.48), armorMat);
+    const chestPlate = new Mesh(new BoxGeometry(0.58, 0.38, 0.48), armorMat);
     chestPlate.position.set(0, 1.36, 0.04);
-    const reactor = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), visorMat);
+    const reactor = new Mesh(new OctahedronGeometry(0.12, 0), visorMat);
     reactor.position.set(0, 1.34, 0.29);
     group.add(pelvis, torso, chestPlate, reactor);
     tagBody(torso);
@@ -120,32 +122,32 @@ export function buildBotModel(
 
     // Angled shoulder pauldrons & rifle arm
     for (const sx of [-0.46, 0.46]) {
-      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.38), armorMat);
+      const pauldron = new Mesh(new BoxGeometry(0.26, 0.28, 0.38), armorMat);
       pauldron.position.set(sx, 1.54, 0);
       pauldron.rotation.z = sx < 0 ? 0.28 : -0.28;
       group.add(pauldron);
       tagBody(pauldron);
     }
-    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.56), darkJoint);
+    const rightArm = new Mesh(new BoxGeometry(0.18, 0.18, 0.56), darkJoint);
     rightArm.position.set(0.42, 1.24, 0.24);
-    const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.68), armorMat);
+    const rifle = new Mesh(new BoxGeometry(0.12, 0.14, 0.68), armorMat);
     rifle.position.set(0.42, 1.26, 0.55);
-    const rifleTip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.16), visorMat);
+    const rifleTip = new Mesh(new BoxGeometry(0.06, 0.06, 0.16), visorMat);
     rifleTip.position.set(0.42, 1.26, 0.92);
     group.add(rightArm, rifle, rifleTip);
 
     // Sleek cyber helmet + glowing wrap-around visor + clear headshot hitbox
-    const headGroup = new THREE.Group();
+    const headGroup = new Group();
     headGroup.position.set(0, 1.84, 0.02);
-    const helmet = new THREE.Mesh(new THREE.OctahedronGeometry(0.27, 1), armorMat);
+    const helmet = new Mesh(new OctahedronGeometry(0.27, 1), armorMat);
     helmet.scale.set(0.95, 1.08, 1.05);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.24), visorMat);
+    const visor = new Mesh(new BoxGeometry(0.42, 0.16, 0.24), visorMat);
     visor.position.set(0, 0.02, 0.16);
-    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.34), glowTrim);
+    const crest = new Mesh(new BoxGeometry(0.08, 0.14, 0.34), glowTrim);
     crest.position.set(0, 0.24, -0.02);
-    const headHit = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32 * headHitboxScale, 12, 12),
-      new THREE.MeshBasicMaterial({ visible: false })
+    const headHit = new Mesh(
+      new SphereGeometry(0.32 * headHitboxScale, 12, 12),
+      new MeshBasicMaterial({ visible: false })
     );
     headGroup.add(helmet, visor, crest, headHit);
     group.add(headGroup);
@@ -168,27 +170,27 @@ export function buildBotModel(
   }
 
   if (kind === 'heavy') {
-    const hullMat = new THREE.MeshStandardMaterial({
+    const hullMat = new MeshStandardMaterial({
       color: 0x311842,
       emissive: 0x1a0a24,
       metalness: 0.76,
       roughness: 0.28,
     });
-    const steelMat = new THREE.MeshStandardMaterial({
+    const steelMat = new MeshStandardMaterial({
       color: 0x181c2e,
       metalness: 0.8,
       roughness: 0.32,
     });
-    const goldVisor = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const purpleGlow = new THREE.MeshBasicMaterial({ color: 0xc084fc });
+    const goldVisor = new MeshBasicMaterial({ color: 0xfbbf24 });
+    const purpleGlow = new MeshBasicMaterial({ color: 0xc084fc });
     bodyMaterials.push(hullMat);
 
     const makeHeavyLeg = (xOff: number) => {
-      const p = new THREE.Group();
+      const p = new Group();
       p.position.set(xOff, 0.96, 0);
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.94, 0.42), steelMat);
+      const leg = new Mesh(new BoxGeometry(0.38, 0.94, 0.42), steelMat);
       leg.position.y = -0.46;
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.46), hullMat);
+      const plate = new Mesh(new BoxGeometry(0.42, 0.5, 0.46), hullMat);
       plate.position.y = -0.62;
       p.add(leg, plate);
       tagBody(leg);
@@ -202,9 +204,9 @@ export function buildBotModel(
     animParts.rightLeg = rightLeg;
 
     // Massive titan chest + reactor core
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.05, 0.72), hullMat);
+    const torso = new Mesh(new BoxGeometry(1.18, 1.05, 0.72), hullMat);
     torso.position.y = 1.54;
-    const reactor = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 14), purpleGlow);
+    const reactor = new Mesh(new CylinderGeometry(0.22, 0.22, 0.14, 14), purpleGlow);
     reactor.rotation.x = Math.PI / 2;
     reactor.position.set(0, 1.58, 0.36);
     group.add(torso, reactor);
@@ -212,11 +214,11 @@ export function buildBotModel(
 
     // Towering shoulder armor blocks + dual arm cannons
     for (const sx of [-0.78, 0.78]) {
-      const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.56, 0.64), hullMat);
+      const shoulder = new Mesh(new BoxGeometry(0.48, 0.56, 0.64), hullMat);
       shoulder.position.set(sx, 1.94, 0);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.66), purpleGlow);
+      const strip = new Mesh(new BoxGeometry(0.5, 0.1, 0.66), purpleGlow);
       strip.position.set(sx, 2.08, 0);
-      const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.85, 10), steelMat);
+      const cannon = new Mesh(new CylinderGeometry(0.11, 0.13, 0.85, 10), steelMat);
       cannon.rotation.x = Math.PI / 2;
       cannon.position.set(sx, 1.44, 0.42);
       group.add(shoulder, strip, cannon);
@@ -224,17 +226,17 @@ export function buildBotModel(
     }
 
     // Armoured dreadnought helm with bright gold twin optics
-    const headGroup = new THREE.Group();
+    const headGroup = new Group();
     headGroup.position.set(0, 2.32, 0.08);
-    const helm = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.48, 0.52), steelMat);
-    const goldMask = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.24), goldVisor);
+    const helm = new Mesh(new BoxGeometry(0.54, 0.48, 0.52), steelMat);
+    const goldMask = new Mesh(new BoxGeometry(0.46, 0.2, 0.24), goldVisor);
     goldMask.position.set(0, 0.02, 0.2);
-    const crownHalo = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 8, 20), goldVisor);
+    const crownHalo = new Mesh(new TorusGeometry(0.34, 0.04, 8, 20), goldVisor);
     crownHalo.rotation.x = Math.PI / 2;
     crownHalo.position.y = 0.26;
-    const headHit = new THREE.Mesh(
-      new THREE.SphereGeometry(0.39 * headHitboxScale, 12, 12),
-      new THREE.MeshBasicMaterial({ visible: false })
+    const headHit = new Mesh(
+      new SphereGeometry(0.39 * headHitboxScale, 12, 12),
+      new MeshBasicMaterial({ visible: false })
     );
     headGroup.add(helm, goldMask, crownHalo, headHit);
     group.add(headGroup);
@@ -257,33 +259,33 @@ export function buildBotModel(
   }
 
   if (kind === 'drone') {
-    const hullMat = new THREE.MeshStandardMaterial({
+    const hullMat = new MeshStandardMaterial({
       color: 0x16243b,
       emissive: 0x071529,
       metalness: 0.78,
       roughness: 0.24,
     });
-    const cyanGlow = new THREE.MeshBasicMaterial({ color: 0x38d6ff });
-    const eyeGlow = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+    const cyanGlow = new MeshBasicMaterial({ color: 0x38d6ff });
+    const eyeGlow = new MeshBasicMaterial({ color: 0xff3b5c });
     bodyMaterials.push(hullMat);
 
     // Sleek central fuselage + wings
-    const pod = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 1), hullMat);
+    const pod = new Mesh(new OctahedronGeometry(0.56, 1), hullMat);
     pod.scale.set(1.25, 0.65, 1.3);
-    const wingBar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.32), hullMat);
+    const wingBar = new Mesh(new BoxGeometry(2.1, 0.12, 0.32), hullMat);
     group.add(pod, wingBar);
     tagBody(pod);
     tagBody(wingBar);
 
     // Twin spinning neon turbine rotors
-    const rotors: THREE.Object3D[] = [];
+    const rotors: Object3D[] = [];
     for (const sx of [-1.05, 1.05]) {
-      const rotorGroup = new THREE.Group();
+      const rotorGroup = new Group();
       rotorGroup.position.set(sx, 0.08, 0);
-      const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.055, 8, 20), cyanGlow);
+      const shroud = new Mesh(new TorusGeometry(0.42, 0.055, 8, 20), cyanGlow);
       shroud.rotation.x = Math.PI / 2;
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.03, 0.09), cyanGlow);
-      const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.74), cyanGlow);
+      const blade = new Mesh(new BoxGeometry(0.74, 0.03, 0.09), cyanGlow);
+      const blade2 = new Mesh(new BoxGeometry(0.09, 0.03, 0.74), cyanGlow);
       rotorGroup.add(shroud, blade, blade2);
       group.add(rotorGroup);
       rotors.push(rotorGroup);
@@ -291,13 +293,13 @@ export function buildBotModel(
     animParts.rotors = rotors;
 
     // Prominent glowing central optic eye (headshot crit core!)
-    const eyeGroup = new THREE.Group();
+    const eyeGroup = new Group();
     eyeGroup.position.set(0, 0, 0.56);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 14), eyeGlow);
-    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.04, 8, 20), cyanGlow);
-    const eyeHit = new THREE.Mesh(
-      new THREE.SphereGeometry(0.4 * headHitboxScale, 12, 12),
-      new THREE.MeshBasicMaterial({ visible: false })
+    const eye = new Mesh(new SphereGeometry(0.32, 14, 14), eyeGlow);
+    const eyeRing = new Mesh(new TorusGeometry(0.38, 0.04, 8, 20), cyanGlow);
+    const eyeHit = new Mesh(
+      new SphereGeometry(0.4 * headHitboxScale, 12, 12),
+      new MeshBasicMaterial({ visible: false })
     );
     eyeGroup.add(eye, eyeRing, eyeHit);
     group.add(eyeGroup);
@@ -319,34 +321,34 @@ export function buildBotModel(
   }
 
   // BOSS: APEX SENTINEL — Multi-ring floating mechanical citadel
-  const bossArmor = new THREE.MeshStandardMaterial({
+  const bossArmor = new MeshStandardMaterial({
     color: 0x1a152d,
     emissive: 0x3b0718,
     metalness: 0.82,
     roughness: 0.22,
   });
-  const crimsonGlow = new THREE.MeshBasicMaterial({ color: 0xff2e63 });
-  const goldCoreMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const crimsonGlow = new MeshBasicMaterial({ color: 0xff2e63 });
+  const goldCoreMat = new MeshBasicMaterial({ color: 0xfbbf24 });
   bodyMaterials.push(bossArmor);
 
-  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.95, 0), bossArmor);
+  const shell = new Mesh(new IcosahedronGeometry(1.95, 0), bossArmor);
   group.add(shell);
   tagBody(shell);
 
   // Dual counter-rotating energy rings
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(2.75, 0.14, 10, 36), crimsonGlow);
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.1, 10, 36), goldCoreMat);
+  const ring1 = new Mesh(new TorusGeometry(2.75, 0.14, 10, 36), crimsonGlow);
+  const ring2 = new Mesh(new TorusGeometry(3.25, 0.1, 10, 36), goldCoreMat);
   ring2.rotation.x = Math.PI / 3;
   group.add(ring1, ring2);
   animParts.rings = [ring1, ring2];
 
   // 4 Orbiting Fortress Pylons
-  const pylons = new THREE.Group();
+  const pylons = new Group();
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.5, 0.65), bossArmor);
+    const pylon = new Mesh(new BoxGeometry(0.65, 1.5, 0.65), bossArmor);
     pylon.position.set(Math.cos(a) * 2.55, 0, Math.sin(a) * 2.55);
-    const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), crimsonGlow);
+    const tip = new Mesh(new OctahedronGeometry(0.32, 0), crimsonGlow);
     tip.position.set(Math.cos(a) * 2.55, 0.95, Math.sin(a) * 2.55);
     pylons.add(pylon, tip);
     tagBody(pylon);
@@ -355,12 +357,12 @@ export function buildBotModel(
   animParts.pylons = pylons;
 
   // Massive pulsing golden critical core in front
-  const coreGroup = new THREE.Group();
+  const coreGroup = new Group();
   coreGroup.position.set(0, 0, 1.55);
-  const coreSphere = new THREE.Mesh(new THREE.OctahedronGeometry(0.92, 1), goldCoreMat);
-  const coreHit = new THREE.Mesh(
-    new THREE.SphereGeometry(1.05 * headHitboxScale, 14, 14),
-    new THREE.MeshBasicMaterial({ visible: false })
+  const coreSphere = new Mesh(new OctahedronGeometry(0.92, 1), goldCoreMat);
+  const coreHit = new Mesh(
+    new SphereGeometry(1.05 * headHitboxScale, 14, 14),
+    new MeshBasicMaterial({ visible: false })
   );
   coreGroup.add(coreSphere, coreHit);
   group.add(coreGroup);

@@ -74,8 +74,8 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
     enemyHpMult: 1.38,
     enemySpeedMult: 1.42,
     enemyFireIntervalMult: 0.54,
-    enemyOrbSpeed: 21.5,
-    enemyDamage: 27, // 1.5x harsher than prior 18!
+    enemyOrbSpeed: 19.5,
+    enemyDamage: 22, // 1.2x tuned (from 18 -> 22) for tense yet fair hardcore play
     heavyRatio: 0.46,
     bossHpMult: 1.55,
     bossVolleyCount: 5,

@@ -53,7 +53,7 @@ describe('3-Tier Difficulty Multipliers, Score Caps & Ground/Air Limits', () => 
     expect(n.scoreCap).toBeNull();
     expect(n.maxGround).toBe(8);
     expect(n.maxAir).toBe(4);
-    expect(n.enemyDamage).toBe(27);
+    expect(n.enemyDamage).toBe(22);
     expect(n.killHealHp).toBe(0);
     expect(n.headshotHealHp).toBe(0);
     expect(n.shieldRegenPerSec).toBe(0);
