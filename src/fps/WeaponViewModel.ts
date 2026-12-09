@@ -8,6 +8,7 @@ import type { WeaponId } from '../types';
 export class WeaponViewModel {
   readonly root = new Group();
   private models: Record<WeaponId, Group>;
+  private ammoBars: Record<WeaponId, Mesh>;
   private activeId: WeaponId = 'vortex';
 
   private muzzleFlash: Mesh;
@@ -20,13 +21,14 @@ export class WeaponViewModel {
   private swayY = 0;
   private bobPhase = 0;
   private adsBlend = 0;
+  private inspectTimer = 0;
 
   constructor(camera: PerspectiveCamera) {
-    this.models = {
-      vortex: this.buildVortexRifle(),
-      operator: this.buildOperatorSniper(),
-      pulse12: this.buildPulseShotgun(),
-    };
+    const v = this.buildVortexRifle();
+    const o = this.buildOperatorSniper();
+    const p = this.buildPulseShotgun();
+    this.models = { vortex: v.group, operator: o.group, pulse12: p.group };
+    this.ammoBars = { vortex: v.ammoBar, operator: o.ammoBar, pulse12: p.ammoBar };
 
     for (const id of ['vortex', 'operator', 'pulse12'] as WeaponId[]) {
       this.models[id].visible = id === this.activeId;
@@ -52,11 +54,12 @@ export class WeaponViewModel {
     camera.add(this.root);
   }
 
-  private buildVortexRifle(): Group {
+  private buildVortexRifle(): { group: Group; ammoBar: Mesh } {
     const g = new Group();
     const darkMetal = new MeshStandardMaterial({ color: 0x162032, metalness: 0.72, roughness: 0.28 });
     const silverMetal = new MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 });
     const neon = new MeshBasicMaterial({ color: 0x38d6ff });
+    const ammoMat = new MeshBasicMaterial({ color: 0x38d6ff });
 
     const body = new Mesh(new BoxGeometry(0.095, 0.12, 0.56), darkMetal);
     g.add(body);
@@ -70,14 +73,14 @@ export class WeaponViewModel {
     barrel.position.set(0, 0.025, -0.44);
     g.add(barrel);
 
-    // Side electric-blue energy rails
-    for (const sx of [-0.052, 0.052]) {
-      const rail = new Mesh(new BoxGeometry(0.008, 0.016, 0.44), neon);
-      rail.position.set(sx, 0.02, -0.06);
-      g.add(rail);
-    }
+    // Left visible side rail is the live diegetic ammo indicator bar!
+    const ammoBar = new Mesh(new BoxGeometry(0.01, 0.022, 0.44), ammoMat);
+    ammoBar.position.set(-0.053, 0.022, -0.06);
+    g.add(ammoBar);
+    const rightRail = new Mesh(new BoxGeometry(0.008, 0.016, 0.44), neon);
+    rightRail.position.set(0.052, 0.02, -0.06);
+    g.add(rightRail);
 
-    // Holo optic frame
     const optic = new Mesh(new BoxGeometry(0.06, 0.055, 0.09), darkMetal);
     optic.position.set(0, 0.1, 0.04);
     g.add(optic);
@@ -86,16 +89,15 @@ export class WeaponViewModel {
     opticDot.position.set(0, 0.105, 0.01);
     g.add(opticDot);
 
-    // Angled magazine
     const mag = new Mesh(new BoxGeometry(0.055, 0.18, 0.09), darkMetal);
     mag.position.set(0, -0.12, -0.05);
     mag.rotation.x = 0.24;
     g.add(mag);
 
-    return g;
+    return { group: g, ammoBar };
   }
 
-  private buildOperatorSniper(): Group {
+  private buildOperatorSniper(): { group: Group; ammoBar: Mesh } {
     const g = new Group();
     const bodyMat = new MeshStandardMaterial({ color: 0x0f172a, metalness: 0.78, roughness: 0.24 });
     const trimMat = new MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.22 });
@@ -104,28 +106,25 @@ export class WeaponViewModel {
     const chassis = new Mesh(new BoxGeometry(0.09, 0.12, 0.68), bodyMat);
     g.add(chassis);
 
-    // Long split railgun barrels
     for (const sy of [-0.018, 0.032]) {
       const rail = new Mesh(new BoxGeometry(0.036, 0.022, 0.62), trimMat);
       rail.position.set(0, sy, -0.58);
       g.add(rail);
     }
 
-    // Glowing gold core between rails
-    const core = new Mesh(new BoxGeometry(0.018, 0.014, 0.56), goldNeon);
-    core.position.set(0, 0.007, -0.56);
-    g.add(core);
+    const ammoBar = new Mesh(new BoxGeometry(0.02, 0.018, 0.56), goldNeon);
+    ammoBar.position.set(0, 0.007, -0.56);
+    g.add(ammoBar);
 
-    // High-power scope
     const scope = new Mesh(new CylinderGeometry(0.034, 0.028, 0.34, 14), bodyMat);
     scope.rotation.x = Math.PI / 2;
     scope.position.set(0, 0.11, -0.02);
     g.add(scope);
 
-    return g;
+    return { group: g, ammoBar };
   }
 
-  private buildPulseShotgun(): Group {
+  private buildPulseShotgun(): { group: Group; ammoBar: Mesh } {
     const g = new Group();
     const dark = new MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.3 });
     const cyan = new MeshBasicMaterial({ color: 0x22d3ee });
@@ -133,7 +132,6 @@ export class WeaponViewModel {
     const receiver = new Mesh(new BoxGeometry(0.12, 0.13, 0.48), dark);
     g.add(receiver);
 
-    // Twin wide barrels
     for (const sx of [-0.03, 0.03]) {
       const b = new Mesh(new CylinderGeometry(0.024, 0.026, 0.46, 12), dark);
       b.rotation.x = Math.PI / 2;
@@ -141,12 +139,15 @@ export class WeaponViewModel {
       g.add(b);
     }
 
-    // Glowing pump grip
-    const pump = new Mesh(new BoxGeometry(0.125, 0.055, 0.22), cyan);
-    pump.position.set(0, -0.045, -0.26);
-    g.add(pump);
+    const ammoBar = new Mesh(new BoxGeometry(0.128, 0.055, 0.22), cyan);
+    ammoBar.position.set(0, -0.045, -0.26);
+    g.add(ammoBar);
 
-    return g;
+    return { group: g, ammoBar };
+  }
+
+  triggerInspect(): void {
+    this.inspectTimer = 1.25;
   }
 
   setWeapon(id: WeaponId): void {
@@ -179,8 +180,26 @@ export class WeaponViewModel {
     isGrounded: boolean,
     isSliding: boolean,
     adsActive: boolean,
-    reloadProgress: number | null // 0..1 when reloading
+    reloadProgress: number | null,
+    ammoRatio = 1,
+    overclocked = false
   ): void {
+    // Live diegetic ammo energy bar color & scale on weapon side rail!
+    const bar = this.ammoBars[this.activeId];
+    if (bar) {
+      const ratio = overclocked ? 1 : Math.max(0.06, Math.min(1, ammoRatio));
+      bar.scale.z = ratio;
+      const mat = bar.material as MeshBasicMaterial;
+      if (overclocked) mat.color.setHex(0xfbbf24);
+      else if (ammoRatio <= 0.25) mat.color.setHex(0xff3b5c);
+      else if (ammoRatio <= 0.5) mat.color.setHex(0xf59e0b);
+      else mat.color.setHex(this.activeId === 'operator' ? 0xfbbf24 : 0x38d6ff);
+    }
+
+    if (this.inspectTimer > 0) {
+      this.inspectTimer = Math.max(0, this.inspectTimer - dtSec);
+      if (adsActive || reloadProgress !== null) this.inspectTimer = 0;
+    }
     // Muzzle flash timer
     if (this.flashTimer > 0) {
       this.flashTimer -= dtSec;
@@ -215,12 +234,13 @@ export class WeaponViewModel {
     const bobX = Math.cos(this.bobPhase) * bobAmt;
     const bobY = Math.abs(Math.sin(this.bobPhase)) * bobAmt;
 
-    // Reload dip animation
+    // Reload dip + F-key VALORANT-style weapon inspect flourish
     const reloadDip = reloadProgress !== null ? Math.sin(reloadProgress * Math.PI) : 0;
+    const inspPhase = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.25) * Math.PI) : 0;
 
     // Base hip vs ADS positions
-    const baseX = 0.27 * (1 - this.adsBlend);
-    const baseY = -0.23 * (1 - this.adsBlend) + -0.155 * this.adsBlend;
+    const baseX = 0.27 * (1 - this.adsBlend) - inspPhase * 0.14;
+    const baseY = -0.23 * (1 - this.adsBlend) + -0.155 * this.adsBlend + inspPhase * 0.06;
     const baseZ = -0.47 * (1 - this.adsBlend) + -0.34 * this.adsBlend;
 
     this.root.position.set(
@@ -230,9 +250,9 @@ export class WeaponViewModel {
     );
 
     this.root.rotation.set(
-      this.recoilPitch - reloadDip * 0.55,
-      this.swayX * 1.4,
-      (isSliding ? -0.22 : 0) + reloadDip * 0.42
+      this.recoilPitch - reloadDip * 0.55 + inspPhase * 0.24,
+      this.swayX * 1.4 + inspPhase * 0.72,
+      (isSliding ? -0.22 : 0) + reloadDip * 0.42 - inspPhase * 0.48
     );
   }
 }

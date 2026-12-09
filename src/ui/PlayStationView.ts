@@ -201,7 +201,11 @@ export class PlayStationView {
             </div>
 
             <div class="fps-bottom-left">
-              <div class="diff-pill-hud" id="fps-diff-pill">ROOKIE · 1.0x</div>
+              <div class="hud-pill-row">
+                <div class="diff-pill-hud" id="fps-diff-pill">ROOKIE · 1.0x</div>
+                <div class="hg-pill hidden" id="fps-hg-pill">👑 SKY DECK · 1.25x</div>
+                <div class="gp-pill hidden" id="fps-gp-pill">🎮 GAMEPAD</div>
+              </div>
               <div class="shield-panel hidden" id="overshield-panel">
                 <div class="hp-row"><span>🛡 AEGIS OVER-SHIELD</span><strong id="fps-os-val">0</strong></div>
                 <div class="hp-bar"><div class="os-fill" id="fps-os-fill"></div></div>
@@ -227,7 +231,7 @@ export class PlayStationView {
                 <span id="fps-ammo-max">/ 30</span>
                 <small id="fps-reload-tag" class="hidden">RELOADING...</small>
               </div>
-              <div class="controls-strip">WASD · SPACE Jump · SHIFT Slide · Shoot Barrels & Power-Up Beams · 1-3 Switch</div>
+              <div class="controls-strip">WASD · SPACE Jump · SHIFT Slide · [F] Inspect · Sky Deck 1.25x · 1-3 Weapons · Gamepad Ready</div>
             </div>
           </div>
 
@@ -460,6 +464,7 @@ export class PlayStationView {
         else if (e.code === 'Digit2') this.engine.selectWeapon('operator');
         else if (e.code === 'Digit3') this.engine.selectWeapon('pulse12');
         else if (e.code === 'KeyR') this.engine.triggerReload();
+        else if (e.code === 'KeyF') this.engine.triggerInspect();
         else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.engine.triggerSlide();
         else if (e.code === 'KeyE' || e.code === 'KeyQ') this.engine.triggerBulletTime();
       }
@@ -962,6 +967,8 @@ export class PlayStationView {
       diffPill.textContent = `${diffCfg.label} · ${diffCfg.scoreMult}x · ${capStr}`;
       diffPill.className = `diff-pill-hud diff-${diffCfg.id}`;
     }
+    this.root.querySelector('#fps-hg-pill')?.classList.toggle('hidden', !t.onHighGround);
+    this.root.querySelector('#fps-gp-pill')?.classList.toggle('hidden', !t.gamepadConnected);
 
     const scoped = t.weaponId === 'operator' && t.adsActive && !t.reloading;
     this.root.querySelector('#sniper-scope')?.classList.toggle('hidden', !scoped);

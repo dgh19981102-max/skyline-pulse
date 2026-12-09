@@ -18,7 +18,7 @@ import type {
   SessionState,
   WeaponId,
 } from '../types';
-import { buildArena, sampleRampHeight, type ArenaData } from './ArenaBuilder';
+import { buildArena, isInSkyDeckZone, sampleRampHeight, type ArenaData } from './ArenaBuilder';
 import { buildBotModel, type BotKind, type BuiltBotModel } from './EnemyModelFactory';
 import { WeaponViewModel } from './WeaponViewModel';
 
@@ -145,9 +145,16 @@ export class FpsGameEngine {
   triggerHeld = false;
   adsHeld = false;
 
-  // Bullet Time Ultimate
+  // Bullet Time Ultimate & Cinematic Finisher Slow-Mo
   bulletTimeCharge = 40;
   bulletTimeLeftMs = 0;
+  private cinematicSlowMs = 0;
+
+  // Native Gamepad API support for booth controllers
+  gamepadConnected = false;
+  private prevGpButtons: boolean[] = [];
+  private gpMoveX = 0;
+  private gpMoveY = 0;
 
   // Match stats
   elapsedMs = 0;
@@ -370,6 +377,15 @@ export class FpsGameEngine {
     if (!this.isAttractMode) this.audio.playBulletTime();
   }
 
+  triggerInspect(): void {
+    if (this.state !== 'playing' || this.isAttractMode || this.adsHeld || this.reloadLeftMs > 0) return;
+    this.viewModel.triggerInspect();
+  }
+
+  isOnSkyDeck(): boolean {
+    return isInSkyDeckZone(this.pos.x, this.pos.y, this.pos.z);
+  }
+
   private addScore(delta: number): void {
     const cap = this.getDiffConfig().scoreCap;
     const prev = this.score;
@@ -434,6 +450,9 @@ export class FpsGameEngine {
 
     this.bulletTimeCharge = 40;
     this.bulletTimeLeftMs = 0;
+    this.cinematicSlowMs = 0;
+    this.gpMoveX = 0;
+    this.gpMoveY = 0;
 
     this.elapsedMs = 0;
     this.score = 0;
@@ -910,9 +929,11 @@ export class FpsGameEngine {
     const base =
       bot.kind === 'boss' ? 4_500 : bot.kind === 'heavy' ? 420 : bot.kind === 'drone' ? 360 : 250;
     const hsBonus = isHeadshot ? 1.65 : 1.0;
+    const onHighGround = this.isOnSkyDeck();
+    const highGroundMult = onHighGround ? 1.25 : 1.0;
     const styleBonus = (isSliding ? 250 : 0) + (isAirborne ? 300 : 0);
     const pts = Math.round(
-      (base * hsBonus * getStreakMultiplier(this.streak) + styleBonus) * diff.scoreMult
+      (base * hsBonus * getStreakMultiplier(this.streak) + styleBonus) * diff.scoreMult * highGroundMult
     );
     this.addScore(pts);
 
@@ -928,13 +949,15 @@ export class FpsGameEngine {
     const tagParts = [
       bot.kind.toUpperCase(),
       isHeadshot ? 'HEADSHOT' : '',
+      onHighGround ? '👑 SKY DECK 1.25x' : '',
       isAirborne ? 'AIRSHOT' : '',
       isSliding ? 'SLIDE' : '',
     ].filter(Boolean);
-    this.hooks.onKillFeed?.(`${tagParts.join(' · ')} +${pts}`, isHeadshot);
+    this.hooks.onKillFeed?.(`${tagParts.join(' · ')} +${pts}`, isHeadshot || onHighGround);
 
     if (bot.kind === 'boss') {
       this.bossDefeated = true;
+      this.cinematicSlowMs = 380;
       this.screenShake = 0.55;
       this.hooks.onBanner?.('🏆 APEX SENTINEL ELIMINATED!', `+${pts.toLocaleString()} BOSS BONUS`, 'gold');
       this.lastEvent = { text: `${this.playerName} DESTROYED APEX SENTINEL!`, tone: 'gold', at: Date.now() };
@@ -946,7 +969,10 @@ export class FpsGameEngine {
     if (this.rapidKillCount === 3 || this.rapidKillCount === 4 || this.rapidKillCount === 5) {
       const label =
         this.rapidKillCount === 5 ? '🔥 ACE!! (5K)' : this.rapidKillCount === 4 ? 'QUADRA KILL!' : 'TRIPLE KILL!';
-      if (this.rapidKillCount === 5) this.aces += 1;
+      if (this.rapidKillCount === 5) {
+        this.aces += 1;
+        this.cinematicSlowMs = Math.max(this.cinematicSlowMs, 350);
+      }
       const bonus = Math.round(this.rapidKillCount * 220 * diff.scoreMult);
       this.addScore(bonus);
       this.hooks.onBanner?.(label, `+${bonus} MULTIKILL BONUS`, this.rapidKillCount >= 5 ? 'gold' : 'sky');
@@ -975,7 +1001,8 @@ export class FpsGameEngine {
     }
 
     const diff = this.getDiffConfig();
-    const worldScale = this.bulletTimeLeftMs > 0 ? 0.35 : 1.0;
+    if (this.cinematicSlowMs > 0) this.cinematicSlowMs = Math.max(0, this.cinematicSlowMs - rawDt);
+    const worldScale = this.cinematicSlowMs > 0 ? 0.22 : this.bulletTimeLeftMs > 0 ? 0.35 : 1.0;
     if (this.bulletTimeLeftMs > 0) this.bulletTimeLeftMs = Math.max(0, this.bulletTimeLeftMs - rawDt);
     if (this.overclockLeftMs > 0) this.overclockLeftMs = Math.max(0, this.overclockLeftMs - rawDt);
     if (this.overShieldTimerMs !== null) {
@@ -1024,6 +1051,8 @@ export class FpsGameEngine {
 
     if (this.isAttractMode) {
       this.stepAttractFpsAI(rawSec);
+    } else {
+      this.pollGamepad(rawSec);
     }
 
     if (this.triggerHeld && WEAPONS[this.weaponId].automatic) {
@@ -1063,13 +1092,17 @@ export class FpsGameEngine {
     this.updateDebris(rawSec);
 
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
+    const curSpec = WEAPONS[this.weaponId];
+    const ammoRatio = this.ammo[this.weaponId] / Math.max(1, curSpec.magSize);
     this.viewModel.update(
       rawSec,
       horizSpeed,
       this.grounded,
       this.slideTimerMs > 0,
       this.adsHeld,
-      reloadProgress
+      reloadProgress,
+      ammoRatio,
+      this.overclockLeftMs > 0
     );
 
     this.updateCameraTransform();
@@ -1160,10 +1193,13 @@ export class FpsGameEngine {
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) move.sub(forward);
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(right);
+      if (Math.abs(this.gpMoveY) > 0.01) move.addScaledVector(forward, -this.gpMoveY);
+      if (Math.abs(this.gpMoveX) > 0.01) move.addScaledVector(right, this.gpMoveX);
 
       const maxSpd = this.adsHeld ? 6.0 : 10.2;
       if (move.lengthSq() > 0) {
-        move.normalize().multiplyScalar(maxSpd);
+        if (move.lengthSq() > 1) move.normalize();
+        move.multiplyScalar(maxSpd);
         this.vel.x += (move.x - this.vel.x) * Math.min(1, dtSec * 15);
         this.vel.z += (move.z - this.vel.z) * Math.min(1, dtSec * 15);
       } else {
@@ -1238,6 +1274,55 @@ export class FpsGameEngine {
         }
       }
     }
+  }
+
+  private pollGamepad(dtSec: number): void {
+    const pads = navigator.getGamepads?.();
+    const gp = pads ? Array.from(pads).find((p): p is Gamepad => Boolean(p && p.connected)) : undefined;
+    if (!gp) {
+      this.gamepadConnected = false;
+      this.gpMoveX = 0;
+      this.gpMoveY = 0;
+      return;
+    }
+    this.gamepadConnected = true;
+
+    const deadzone = (v: number, dz = 0.16): number => (Math.abs(v) < dz ? 0 : v);
+    this.gpMoveX = deadzone(gp.axes[0] ?? 0);
+    this.gpMoveY = deadzone(gp.axes[1] ?? 0);
+
+    const lookX = deadzone(gp.axes[2] ?? 0);
+    const lookY = deadzone(gp.axes[3] ?? 0);
+    if (lookX !== 0 || lookY !== 0) {
+      const rate = (this.adsHeld ? 1.55 : 2.65) * this.mouseSensitivity;
+      this.yaw -= lookX * rate * dtSec;
+      this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - lookY * rate * dtSec));
+    }
+
+    const pressed = (idx: number): boolean => Boolean(gp.buttons[idx]?.pressed);
+    const justPressed = (idx: number): boolean => pressed(idx) && !this.prevGpButtons[idx];
+
+    const rt = (gp.buttons[7]?.value ?? 0) > 0.3 || pressed(7);
+    const lt = (gp.buttons[6]?.value ?? 0) > 0.3 || pressed(6);
+    if (rt && !this.prevGpButtons[7]) this.fireOnce();
+    this.triggerHeld = rt || this.triggerHeld;
+    if (!rt && this.prevGpButtons[7]) this.triggerHeld = false;
+    if (lt) this.adsHeld = true;
+    else if (this.prevGpButtons[6]) this.adsHeld = false;
+
+    if (justPressed(0) && this.grounded) {
+      this.vel.y = 8.9;
+      this.grounded = false;
+    }
+    if (justPressed(2)) this.triggerReload();
+    if (justPressed(3)) this.cycleWeapon(1);
+    if (justPressed(4) || justPressed(1)) this.triggerSlide();
+    if (justPressed(5)) this.triggerBulletTime();
+    if (justPressed(8) || justPressed(12)) this.triggerInspect();
+
+    this.prevGpButtons = gp.buttons.map((b, i) =>
+      i === 6 || i === 7 ? b.value > 0.3 || b.pressed : b.pressed
+    );
   }
 
   private collidesHorizontal(x: number, z: number, footY: number, r: number): boolean {
@@ -1749,6 +1834,8 @@ export class FpsGameEngine {
       groundAlive: this.getGroundCount(),
       airAlive: this.getAirCount(),
       bossHpPct: boss ? Math.max(0, Math.round((boss.hp / boss.maxHp) * 100)) : null,
+      onHighGround: this.isOnSkyDeck(),
+      gamepadConnected: this.gamepadConnected,
       recentIntensity: this.recentIntensity.slice(-14),
       lastEvent: this.lastEvent,
       updatedAt: Date.now(),

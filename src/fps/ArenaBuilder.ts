@@ -164,6 +164,11 @@ export function sampleRampHeight(ramps: RampCollider[], x: number, z: number): n
   return highest;
 }
 
+/** Central Sky Deck King-of-the-Hill zone (+3.4m deck, eyeHeight ~1.7m => y >= 4.2m) */
+export function isInSkyDeckZone(x: number, eyeY: number, z: number): boolean {
+  return Math.abs(x) <= 6.2 && z >= -7.2 && z <= 1.2 && eyeY >= 4.2;
+}
+
 export function buildArena(scene: Scene): ArenaData {
   const halfSize = 33;
   const colliders: BoxCollider[] = [];
@@ -344,8 +349,18 @@ export function buildArena(scene: Scene): ArenaData {
     scene.add(b);
   }
 
-  // Central Sky Deck (+3.4m) + North & South Ramps
+  // Central Sky Deck (+3.4m) + North & South Ramps + Golden King-of-the-Hill 1.25x Zone Frame
   addBox(0, 1.7, -3, 12, 3.4, 8, coverMat, true, true);
+  for (const [gx, gz, gw, gd] of [
+    [0, 0.9, 11.6, 0.22],
+    [0, -6.9, 11.6, 0.22],
+    [-5.8, -3, 0.22, 7.8],
+    [5.8, -3, 0.22, 7.8],
+  ] as const) {
+    const strip = new Mesh(new BoxGeometry(gw, 0.06, gd), goldNeonMat);
+    strip.position.set(gx, 3.44, gz);
+    scene.add(strip);
+  }
   addRamp({ minX: -2.4, maxX: 2.4, minZ: 1.0, maxZ: 9.5, axis: 'z', yAtMin: 3.4, yAtMax: 0.0 });
   addRamp({ minX: -2.4, maxX: 2.4, minZ: -15.5, maxZ: -7.0, axis: 'z', yAtMin: 0.0, yAtMax: 3.4 });
   addBox(-3.6, 4.05, -3, 1.1, 1.3, 4.2, coverMat, true, true);

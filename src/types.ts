@@ -149,6 +149,8 @@ export interface LiveTelemetryPayload {
   groundAlive: number;
   airAlive: number;
   bossHpPct: number | null;
+  onHighGround: boolean;
+  gamepadConnected: boolean;
   recentIntensity: number[];
   lastEvent?: {
     text: string;

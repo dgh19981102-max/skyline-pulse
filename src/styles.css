@@ -1829,3 +1829,31 @@ body,
   filter: drop-shadow(0 0 10px #ff2e63);
   pointer-events: none;
 }
+
+.hud-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.hg-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  background: rgba(251, 191, 36, 0.22);
+  border: 1px solid #fbbf24;
+  color: #fde047;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.4);
+}
+.gp-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  background: rgba(56, 214, 255, 0.18);
+  border: 1px solid #38d6ff;
+  color: #7dd3fc;
+}

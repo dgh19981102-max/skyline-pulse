@@ -9,7 +9,7 @@ import {
   getStreakMultiplier,
   WEAPONS,
 } from '../src/engine/ScoringSystem';
-import { sampleRampHeight } from '../src/fps/ArenaBuilder';
+import { isInSkyDeckZone, sampleRampHeight } from '../src/fps/ArenaBuilder';
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -74,6 +74,13 @@ describe('3-Tier Difficulty Multipliers, Score Caps & Ground/Air Limits', () => 
     expect(sampleRampHeight(ramps, 0, 5.25)).toBeCloseTo(1.7, 2);
     expect(sampleRampHeight(ramps, 0, 1.0)).toBeCloseTo(3.4, 2);
     expect(sampleRampHeight(ramps, 10, 5.0)).toBeNull();
+  });
+
+  it('detects the central Sky Deck high-ground 1.25x zone accurately', () => {
+    expect(isInSkyDeckZone(0, 5.1, -3)).toBe(true);
+    expect(isInSkyDeckZone(5.5, 4.5, 0.8)).toBe(true);
+    expect(isInSkyDeckZone(0, 1.7, -3)).toBe(false); // ground floor under deck
+    expect(isInSkyDeckZone(12, 5.1, -3)).toBe(false); // outside deck X
   });
 
   it('defines balanced weapons and streak multipliers', () => {
