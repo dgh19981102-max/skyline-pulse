@@ -1,0 +1,19 @@
+{
+  "name": "skyline-pulse",
+  "version": "1.0.0",
+  "private": false,
+  "description": "SKYLINE PULSE — Offline-First Dual-Screen Esports Reflex Arena for Cloud9 x JetBrains Sky's The Limit Hackathon 2026",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.1.8"
+  }
+}
