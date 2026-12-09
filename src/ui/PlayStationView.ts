@@ -367,7 +367,7 @@ export class PlayStationView {
 
       if (!this.pointerLocked) {
         try {
-          canvas.requestPointerLock?.();
+          Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
         } catch {
           // Fallback to drag-look
         }
@@ -477,7 +477,7 @@ export class PlayStationView {
       this.engine.startMatch(nameInput.value, this.selectedMode, this.selectedDifficulty, false);
       this.syncOverlayVisibility();
       try {
-        canvas.requestPointerLock?.();
+        Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
       } catch {
         // Optional
       }
@@ -778,7 +778,7 @@ export class PlayStationView {
       this.syncOverlayVisibility();
       const canvas = this.root.querySelector<HTMLCanvasElement>('#arena-canvas');
       try {
-        canvas?.requestPointerLock?.();
+        Promise.resolve(canvas?.requestPointerLock?.()).catch(() => {});
       } catch {
         // Optional
       }
