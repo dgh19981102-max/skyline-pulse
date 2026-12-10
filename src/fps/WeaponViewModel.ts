@@ -1,5 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, PerspectiveCamera, PointLight } from 'three';
 import type { WeaponId } from '../types';
+import { cloneGlbModel, onModelsReady } from './ModelLibrary';
 
 /**
  * Procedural 3D First-Person Weapon Viewmodels attached directly to the FPS camera
@@ -52,6 +53,31 @@ export class WeaponViewModel {
 
     this.root.position.set(0.28, -0.24, -0.48);
     camera.add(this.root);
+
+    // Hot-swap to high-detail Blender hard-surface GLB weapon models once preloaded!
+    onModelsReady(() => this.upgradeToGlbWeapons());
+  }
+
+  private upgradeToGlbWeapons(): void {
+    for (const id of ['vortex', 'operator', 'pulse12'] as WeaponId[]) {
+      const glb = cloneGlbModel(id, true);
+      if (!glb) continue;
+      let ammoBar: Mesh | null = null;
+      glb.traverse((obj) => {
+        if (obj instanceof Mesh) {
+          obj.castShadow = false;
+          obj.receiveShadow = false;
+          if (obj.name === 'AmmoRail') {
+            ammoBar = obj;
+          }
+        }
+      });
+      glb.visible = id === this.activeId;
+      this.root.remove(this.models[id]);
+      this.models[id] = glb;
+      if (ammoBar) this.ammoBars[id] = ammoBar;
+      this.root.add(glb);
+    }
   }
 
   private buildVortexRifle(): { group: Group; ammoBar: Mesh } {
@@ -189,11 +215,20 @@ export class WeaponViewModel {
     if (bar) {
       const ratio = overclocked ? 1 : Math.max(0.06, Math.min(1, ammoRatio));
       bar.scale.z = ratio;
-      const mat = bar.material as MeshBasicMaterial;
-      if (overclocked) mat.color.setHex(0xfbbf24);
-      else if (ammoRatio <= 0.25) mat.color.setHex(0xff3b5c);
-      else if (ammoRatio <= 0.5) mat.color.setHex(0xf59e0b);
-      else mat.color.setHex(this.activeId === 'operator' ? 0xfbbf24 : 0x38d6ff);
+      const targetHex = overclocked
+        ? 0xfbbf24
+        : ammoRatio <= 0.25
+          ? 0xff3b5c
+          : ammoRatio <= 0.5
+            ? 0xf59e0b
+            : this.activeId === 'operator'
+              ? 0xfbbf24
+              : 0x38d6ff;
+      const mat = bar.material as MeshBasicMaterial | MeshStandardMaterial;
+      mat.color.setHex(targetHex);
+      if ('emissive' in mat && mat.emissive) {
+        mat.emissive.setHex(targetHex);
+      }
     }
 
     if (this.inspectTimer > 0) {

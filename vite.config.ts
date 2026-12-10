@@ -12,7 +12,7 @@ export default defineConfig({
     target: 'es2022',
     minify: 'esbuild',
     cssMinify: true,
-    chunkSizeWarningLimit: 550,
+    chunkSizeWarningLimit: 680,
     rollupOptions: {
       treeshake: {
         moduleSideEffects: false,

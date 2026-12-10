@@ -1,4 +1,5 @@
-import { ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Line, LineBasicMaterial, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, Raycaster, RingGeometry, Scene, SphereGeometry, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Line, LineBasicMaterial, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Raycaster, RingGeometry, Scene, SphereGeometry, Vector3, WebGLRenderer } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SynthAudioEngine } from '../audio/SynthAudioEngine';
 import {
   applyScoreWithCap,
@@ -20,6 +21,7 @@ import type {
 } from '../types';
 import { buildArena, isInSkyDeckZone, sampleRampHeight, type ArenaData } from './ArenaBuilder';
 import { buildBotModel, type BotKind, type BuiltBotModel } from './EnemyModelFactory';
+import { preloadAllModels } from './ModelLibrary';
 import { WeaponViewModel } from './WeaponViewModel';
 
 interface Bot3D {
@@ -234,6 +236,14 @@ export class FpsGameEngine {
     this.renderer.toneMappingExposure = 1.24;
 
     this.scene = new Scene();
+    // Bake studio metallic reflection environment for Blender PBR GLB weapons & mechs
+    const pmrem = new PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    // Preload all 7 Blender hard-surface GLB models immediately in parallel
+    void preloadAllModels();
+
     this.camera = new PerspectiveCamera(78, 16 / 9, 0.08, 220);
     this.scene.add(this.camera);
 

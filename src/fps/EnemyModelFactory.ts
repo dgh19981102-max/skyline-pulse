@@ -1,4 +1,5 @@
 import { BoxGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PlaneGeometry, SphereGeometry, TorusGeometry } from 'three';
+import { cloneGlbModel } from './ModelLibrary';
 
 export type BotKind = 'striker' | 'heavy' | 'drone' | 'boss';
 
@@ -70,6 +71,88 @@ export function buildBotModel(
     if (m instanceof Mesh && (m.material as MeshBasicMaterial).visible !== false) m.castShadow = true;
     hitMeshes.push(m);
   };
+
+  // Prefer high-detail Blender hard-surface PBR GLB model when preloaded!
+  const glb = cloneGlbModel(kind, true);
+  if (glb) {
+    group.add(glb);
+    const headNodeName = kind === 'boss' ? 'CoreGroup' : 'HeadGroup';
+    const headNode = glb.getObjectByName(headNodeName) ?? glb;
+    const isDescendantOf = (obj: Object3D, anc: Object3D): boolean => {
+      let cur: Object3D | null = obj;
+      while (cur) {
+        if (cur === anc) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    const seenMats = new Set<MeshStandardMaterial>();
+    glb.traverse((obj) => {
+      if (obj instanceof Mesh) {
+        const inHead = headNode !== glb && isDescendantOf(obj, headNode);
+        if (inHead) tagHead(obj);
+        else tagBody(obj);
+
+        const mat = obj.material;
+        if (mat instanceof MeshStandardMaterial && !seenMats.has(mat)) {
+          const n = (mat.name || '').toLowerCase();
+          if (!n.includes('neon') && !n.includes('glow') && !n.includes('glass')) {
+            seenMats.add(mat);
+            bodyMaterials.push(mat);
+          }
+        }
+      }
+    });
+
+    // Attach forgiving scaled headshot/core invisible sphere inside HeadGroup / CoreGroup
+    const hitRadius =
+      kind === 'boss' ? 1.05 : kind === 'heavy' ? 0.39 : kind === 'drone' ? 0.4 : 0.32;
+    const headHit = new Mesh(
+      new SphereGeometry(hitRadius * headHitboxScale, 12, 12),
+      new MeshBasicMaterial({ visible: false })
+    );
+    headNode.add(headHit);
+    tagHead(headHit);
+
+    // Bind Blender named animation pivots
+    const leftLeg = glb.getObjectByName('LeftLeg');
+    const rightLeg = glb.getObjectByName('RightLeg');
+    if (leftLeg && rightLeg) {
+      animParts.leftLeg = leftLeg;
+      animParts.rightLeg = rightLeg;
+    }
+    const rotorL = glb.getObjectByName('RotorL');
+    const rotorR = glb.getObjectByName('RotorR');
+    if (rotorL && rotorR) animParts.rotors = [rotorL, rotorR];
+    const ring1 = glb.getObjectByName('Ring1');
+    const ring2 = glb.getObjectByName('Ring2');
+    if (ring1 && ring2) animParts.rings = [ring1, ring2];
+    const pylons = glb.getObjectByName('Pylons');
+    if (pylons) animParts.pylons = pylons;
+    const core = glb.getObjectByName('GoldenCore');
+    if (core) animParts.core = core;
+
+    const hpBar =
+      kind === 'boss'
+        ? createHpBar(3.6, 3.2)
+        : kind === 'heavy'
+          ? createHpBar(1.5, 2.95)
+          : kind === 'drone'
+            ? createHpBar(1.3, 0.85)
+            : createHpBar(1.05, 2.38);
+    group.add(hpBar.group);
+
+    return {
+      group,
+      hitMeshes,
+      headTarget: headNode,
+      bodyMaterials,
+      hpBarGroup: hpBar.group,
+      hpBarFill: hpBar.fill,
+      animParts,
+    };
+  }
 
   if (kind === 'striker') {
     const armorMat = new MeshStandardMaterial({

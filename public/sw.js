@@ -1,9 +1,16 @@
-const CACHE_NAME = 'skyline-ops-fps-offline-v8';
+const CACHE_NAME = 'skyline-ops-fps-offline-v9';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './icon.svg'
+  './icon.svg',
+  './models/vortex9.glb',
+  './models/operator.glb',
+  './models/pulse12.glb',
+  './models/striker.glb',
+  './models/heavy.glb',
+  './models/drone.glb',
+  './models/boss.glb'
 ];
 
 self.addEventListener('install', (event) => {
