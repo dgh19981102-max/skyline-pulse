@@ -1,10 +1,13 @@
 import {
+  AdditiveBlending,
   BoxGeometry,
   CanvasTexture,
   Color,
   CylinderGeometry,
   DirectionalLight,
+  DoubleSide,
   FogExp2,
+  Group,
   HemisphereLight,
   Material,
   Mesh,
@@ -16,6 +19,7 @@ import {
   RepeatWrapping,
   RingGeometry,
   Scene,
+  TorusGeometry,
   Vector3,
 } from 'three';
 
@@ -65,6 +69,11 @@ export interface ArenaData {
   barrelSpawns: Vector3[];
   powerUpSpawns: Vector3[];
   worldMeshes: Object3D[];
+  stadiumAnim: {
+    jumbotron: Group;
+    searchlights: Object3D[];
+    skyRing: Object3D;
+  };
 }
 
 function makeGridTexture(bg: string, line: string, accent: string): CanvasTexture {
@@ -147,6 +156,47 @@ function makeBannerTexture(title: string, subtitle: string): CanvasTexture {
   ctx.fillText(subtitle, 256, 94);
 
   return new CanvasTexture(c);
+}
+
+function makeGrandstandTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#0c1b33';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Tiered stadium seating rows + shimmering Cloud9 crowd LED lights
+  for (let row = 0; row < 10; row++) {
+    const y = row * 25;
+    ctx.fillStyle = row % 2 === 0 ? '#122645' : '#0f203b';
+    ctx.fillRect(0, y, 512, 23);
+    ctx.fillStyle = 'rgba(56, 214, 255, 0.25)';
+    ctx.fillRect(0, y, 512, 2);
+
+    // Deterministic seeded crowd cheer sticks / phone LEDs
+    for (let col = 0; col < 38; col++) {
+      const h = (row * 97 + col * 53) % 100;
+      if (h < 34) {
+        const px = col * 13.5 + ((row * 7) % 6);
+        const py = y + 8 + (h % 9);
+        ctx.fillStyle =
+          h < 16 ? '#38d6ff' : h < 24 ? '#fbbf24' : h < 30 ? '#e0f2fe' : '#f43f5e';
+        ctx.fillRect(px, py, 4, 4);
+      }
+    }
+  }
+
+  // Bright aisle dividers
+  ctx.fillStyle = 'rgba(56, 214, 255, 0.42)';
+  for (const ax of [126, 254, 382]) {
+    ctx.fillRect(ax, 0, 4, 256);
+  }
+  const tex = new CanvasTexture(c);
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  tex.repeat.set(3, 1);
+  return tex;
 }
 
 export function sampleRampHeight(ramps: RampCollider[], x: number, z: number): number | null {
@@ -457,6 +507,121 @@ export function buildArena(scene: Scene): ArenaData {
     scene.add(crown);
   }
 
+  // === 3D ESPORTS MEGA-STADIUM: Grandstands, Roof Trusses, Floating Jumbotron & Volumetric Searchlights ===
+  const standMat = new MeshStandardMaterial({
+    map: makeGrandstandTexture(),
+    emissive: 0x0b2242,
+    emissiveIntensity: 0.65,
+    roughness: 0.6,
+    metalness: 0.25,
+  });
+  const trussMat = new MeshStandardMaterial({
+    color: 0x1a2d4a,
+    metalness: 0.78,
+    roughness: 0.32,
+  });
+
+  // 4 Sloped 360-degree Spectator Grandstands rising behind the perimeter walls
+  for (const [gx, gz, rotY] of [
+    [0, -(S + 7.2), 0],
+    [0, S + 7.2, Math.PI],
+    [-(S + 7.2), 0, Math.PI / 2],
+    [S + 7.2, 0, -Math.PI / 2],
+  ] as const) {
+    const standGroup = new Group();
+    standGroup.position.set(gx, 15.8, gz);
+    standGroup.rotation.y = rotY;
+
+    const bleacher = new Mesh(new PlaneGeometry(S * 2 + 12, 16), standMat);
+    bleacher.rotation.x = 0.56;
+    standGroup.add(bleacher);
+
+    const upperRail = new Mesh(new BoxGeometry(S * 2 + 12, 0.38, 0.45), neonMat);
+    upperRail.position.set(0, 6.8, -4.2);
+    standGroup.add(upperRail);
+
+    const canopy = new Mesh(new BoxGeometry(S * 2 + 14, 0.7, 7.5), trussMat);
+    canopy.position.set(0, 9.2, -3.5);
+    standGroup.add(canopy);
+    scene.add(standGroup);
+  }
+
+  // Overhead Roof Arch Trusses & Giant Sky Halo Ring
+  for (const rz of [-18, 0, 18]) {
+    const beam = new Mesh(new BoxGeometry(S * 2 + 16, 0.9, 1.1), trussMat);
+    beam.position.set(0, 26.8, rz);
+    scene.add(beam);
+  }
+  const skyRing = new Group();
+  skyRing.position.set(0, 25.2, -2);
+  const ringFrame = new Mesh(new TorusGeometry(24, 0.42, 10, 48), trussMat);
+  ringFrame.rotation.x = Math.PI / 2;
+  const ringGlow = new Mesh(new TorusGeometry(23.5, 0.16, 8, 48), neonMat);
+  ringGlow.rotation.x = Math.PI / 2;
+  skyRing.add(ringFrame, ringGlow);
+  scene.add(skyRing);
+
+  // Floating 4-Sided Holographic Jumbotron suspended high above center arena
+  const jumbotron = new Group();
+  jumbotron.position.set(0, 19.8, -2);
+  const jumboTex = makeBannerTexture('SKYLINE OPS // LIVE FINALS', 'CLOUD9 × JETBRAINS · 3D ARENA');
+  const jumboScreenMat = new MeshBasicMaterial({ map: jumboTex });
+  const jumboCore = new Mesh(new BoxGeometry(8.6, 4.4, 8.6), trussMat);
+  jumbotron.add(jumboCore);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const screen = new Mesh(new PlaneGeometry(8.2, 3.6), jumboScreenMat);
+    screen.position.set(Math.sin(a) * 4.35, 0, Math.cos(a) * 4.35);
+    screen.rotation.y = a;
+    jumbotron.add(screen);
+  }
+  const jumboTopRing = new Mesh(new TorusGeometry(6.4, 0.16, 8, 36), goldNeonMat);
+  jumboTopRing.rotation.x = Math.PI / 2;
+  jumboTopRing.position.y = 2.45;
+  const jumboBotRing = new Mesh(new TorusGeometry(6.4, 0.14, 8, 36), neonMat);
+  jumboBotRing.rotation.x = Math.PI / 2;
+  jumboBotRing.position.y = -2.45;
+  jumbotron.add(jumboTopRing, jumboBotRing);
+  scene.add(jumbotron);
+
+  // 4 Volumetric Sweeping Stadium Searchlights at the 4 Arena Corners
+  const searchlights: Object3D[] = [];
+  const beamGeo = new CylinderGeometry(0.45, 5.4, 44, 16, 1, true);
+  beamGeo.translate(0, 22, 0); // pivot at corner emitter base!
+  const beamMatBlue = new MeshBasicMaterial({
+    color: 0x38d6ff,
+    transparent: true,
+    opacity: 0.085,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const beamMatGold = new MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.07,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const corners: Array<[number, number, boolean]> = [
+    [-(S - 1.5), -(S - 1.5), true],
+    [S - 1.5, -(S - 1.5), false],
+    [-(S - 1.5), S - 1.5, false],
+    [S - 1.5, S - 1.5, true],
+  ];
+  for (const [cx, cz, isBlue] of corners) {
+    const pivot = new Group();
+    pivot.position.set(cx, 10.6, cz);
+    const beam = new Mesh(beamGeo, isBlue ? beamMatBlue : beamMatGold);
+    pivot.add(beam);
+    const lamp = new Mesh(new CylinderGeometry(0.7, 0.9, 0.6, 12), isBlue ? neonMat : goldNeonMat);
+    pivot.add(lamp);
+    scene.add(pivot);
+    searchlights.push(pivot);
+  }
+
   const spawnPoints = [
     new Vector3(-25, 0, -24),
     new Vector3(25, 0, -24),
@@ -500,5 +665,10 @@ export function buildArena(scene: Scene): ArenaData {
     barrelSpawns,
     powerUpSpawns,
     worldMeshes,
+    stadiumAnim: {
+      jumbotron,
+      searchlights,
+      skyRing,
+    },
   };
 }

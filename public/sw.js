@@ -1,4 +1,4 @@
-const CACHE_NAME = 'skyline-ops-fps-offline-v9';
+const CACHE_NAME = 'skyline-ops-fps-offline-v10';
 const CORE_ASSETS = [
   './',
   './index.html',

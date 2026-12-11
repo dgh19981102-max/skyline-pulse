@@ -1,5 +1,9 @@
-import { ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Line, LineBasicMaterial, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Raycaster, RingGeometry, Scene, SphereGeometry, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Line, LineBasicMaterial, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Raycaster, RingGeometry, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SynthAudioEngine } from '../audio/SynthAudioEngine';
 import {
   applyScoreWithCap,
@@ -84,6 +88,20 @@ interface Debris3D {
   life: number;
 }
 
+interface ShellCasing3D {
+  mesh: Mesh;
+  vel: Vector3;
+  rot: Vector3;
+  life: number;
+}
+
+interface SmokePuff3D {
+  mesh: Mesh;
+  vel: Vector3;
+  life: number;
+  maxLife: number;
+}
+
 export interface RadarBlip {
   /** Player-relative coordinates in meters (x = right, y = forward) */
   rx: number;
@@ -102,6 +120,8 @@ export interface FpsUiHooks {
 
 export class FpsGameEngine {
   readonly renderer: WebGLRenderer;
+  readonly composer: EffectComposer;
+  readonly bloomPass: UnrealBloomPass;
   readonly scene: Scene;
   readonly camera: PerspectiveCamera;
   readonly viewModel: WeaponViewModel;
@@ -193,6 +213,8 @@ export class FpsGameEngine {
   private enemyOrbs: EnemyOrb3D[] = [];
   private tracers: Tracer3D[] = [];
   private debris: Debris3D[] = [];
+  private shells: ShellCasing3D[] = [];
+  private smokePuffs: SmokePuff3D[] = [];
   private raycaster = new Raycaster();
   private keys = new Set<string>();
   private screenShake = 0;
@@ -200,6 +222,18 @@ export class FpsGameEngine {
   private topScoreProvider: () => number;
 
   private debrisGeo = new BoxGeometry(0.24, 0.24, 0.24);
+  private shellGeo = new CylinderGeometry(0.011, 0.011, 0.048, 8);
+  private brassShellMat = new MeshStandardMaterial({
+    color: 0xfbbf24,
+    metalness: 0.92,
+    roughness: 0.18,
+  });
+  private shotgunShellMat = new MeshStandardMaterial({
+    color: 0xe11d48,
+    metalness: 0.45,
+    roughness: 0.35,
+  });
+  private smokeGeo = new SphereGeometry(0.055, 7, 7);
   private orbGeo = new SphereGeometry(0.22, 10, 10);
   private orbMat = new MeshBasicMaterial({ color: 0xff3b5c });
   /** Shared pooled materials by color hex — zero WebGL material leak during 12h booth runs */
@@ -251,7 +285,16 @@ export class FpsGameEngine {
     this.viewModel = new WeaponViewModel(this.camera);
     this.initBarrels();
 
-    this.resize(canvas.clientWidth || 1280, canvas.clientHeight || 720);
+    // Post-processing: crisp selective UnrealBloomPass (high threshold = zero screen haze!)
+    const initW = canvas.clientWidth || 1280;
+    const initH = canvas.clientHeight || 720;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new Vector2(initW, initH), 0.34, 0.42, 0.88);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+
+    this.resize(initW, initH);
     this.updateCameraTransform();
   }
 
@@ -318,8 +361,32 @@ export class FpsGameEngine {
     const rw = Math.max(320, Math.round(w));
     const rh = Math.max(240, Math.round(h));
     this.renderer.setSize(rw, rh, false);
+    this.composer.setSize(rw, rh);
+    this.bloomPass.setSize(rw, rh);
     this.camera.aspect = rw / rh;
     this.camera.updateProjectionMatrix();
+  }
+
+  private renderFrame(): void {
+    try {
+      this.composer.render();
+    } catch {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  private animateStadium(dtSec: number): void {
+    const t = performance.now() * 0.001;
+    const anim = this.arena.stadiumAnim;
+    anim.jumbotron.rotation.y += dtSec * 0.24;
+    anim.skyRing.rotation.y -= dtSec * 0.1;
+    for (let i = 0; i < anim.searchlights.length; i++) {
+      const s = anim.searchlights[i];
+      const signX = s.position.x < 0 ? 1 : -1;
+      const signZ = s.position.z < 0 ? 1 : -1;
+      s.rotation.z = signX * (0.36 + Math.sin(t * 0.72 + i * 1.6) * 0.22);
+      s.rotation.x = -signZ * (0.36 + Math.cos(t * 0.61 + i * 1.4) * 0.22);
+    }
   }
 
   setKey(code: string, down: boolean): void {
@@ -519,6 +586,13 @@ export class FpsGameEngine {
     this.tracers = [];
     for (const d of this.debris) this.scene.remove(d.mesh);
     this.debris = [];
+    for (const sh of this.shells) this.scene.remove(sh.mesh);
+    this.shells = [];
+    for (const sm of this.smokePuffs) {
+      this.scene.remove(sm.mesh);
+      (sm.mesh.material as Material).dispose();
+    }
+    this.smokePuffs = [];
   }
 
   getTotalDurationMs(): number {
@@ -584,6 +658,9 @@ export class FpsGameEngine {
     this.screenShake = Math.max(this.screenShake, kick * 2.8);
     this.viewModel.triggerFire(kick, isOverclocked ? 0xfbbf24 : spec.tracerColor);
     if (!this.isAttractMode) this.audio.playShot(this.weaponId);
+    if (!(this.adsHeld && this.weaponId === 'operator')) {
+      this.ejectShellAndSmoke(this.weaponId);
+    }
 
     // Shootable objects: walls + bots + explosive barrels + glowing power-ups (shoot to activate!)
     const targets: Object3D[] = [...this.arena.worldMeshes];
@@ -998,15 +1075,18 @@ export class FpsGameEngine {
     if (this.state === 'lobby') {
       const t = performance.now() * 0.00022;
       this.camera.position.set(Math.cos(t) * 26, 10.5, Math.sin(t) * 26);
-      this.camera.lookAt(0, 2.5, -2);
+      this.camera.lookAt(0, 4.5, -2);
       this.viewModel.root.visible = false;
-      this.renderer.render(this.scene, this.camera);
+      this.animateStadium(rawSec);
+      this.renderFrame();
       return;
     }
 
     if (this.state !== 'playing') {
+      this.animateStadium(rawSec);
       this.updateDebris(rawSec);
-      this.renderer.render(this.scene, this.camera);
+      this.updateShellsAndSmoke(rawSec);
+      this.renderFrame();
       return;
     }
 
@@ -1094,12 +1174,14 @@ export class FpsGameEngine {
       this.nextPowerUpAt = this.elapsedMs + 11_500 + Math.random() * 3_500;
     }
 
+    this.animateStadium(rawSec);
     this.updatePowerUpsAndBarrels(rawDt, rawSec);
     this.updateBlastSpheres(rawSec);
     this.updateBots(worldDt, worldSec);
     this.updateEnemyOrbs(worldSec);
     this.updateTracers(rawSec);
     this.updateDebris(rawSec);
+    this.updateShellsAndSmoke(rawSec);
 
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
     const curSpec = WEAPONS[this.weaponId];
@@ -1134,7 +1216,7 @@ export class FpsGameEngine {
     }
 
     this.emitTelemetry(false);
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
   }
 
   private updatePowerUpsAndBarrels(dtMs: number, dtSec: number): void {
@@ -1692,6 +1774,105 @@ export class FpsGameEngine {
       const drop = this.debris.splice(0, this.debris.length - 180);
       for (const d of drop) this.scene.remove(d.mesh);
     }
+  }
+
+  private ejectShellAndSmoke(weapon: WeaponId): void {
+    // Eject spinning 3D brass/crimson shell casing out the right ejection port
+    const portPos = new Vector3(this.adsHeld ? 0.09 : 0.34, this.adsHeld ? -0.14 : -0.19, -0.45).applyMatrix4(
+      this.camera.matrixWorld
+    );
+    const rightVec = new Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const upVec = new Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const backVec = new Vector3(0, 0, 1).applyQuaternion(this.camera.quaternion);
+
+    const shellMesh = new Mesh(
+      this.shellGeo,
+      weapon === 'pulse12' ? this.shotgunShellMat : this.brassShellMat
+    );
+    shellMesh.position.copy(portPos);
+    shellMesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    if (weapon === 'pulse12') shellMesh.scale.set(1.4, 1.25, 1.4);
+    else if (weapon === 'operator') shellMesh.scale.set(1.2, 1.55, 1.2);
+    this.scene.add(shellMesh);
+
+    const vel = this.vel
+      .clone()
+      .multiplyScalar(0.45)
+      .addScaledVector(rightVec, 2.6 + Math.random() * 1.1)
+      .addScaledVector(upVec, 1.6 + Math.random() * 0.8)
+      .addScaledVector(backVec, 0.35 + Math.random() * 0.4);
+
+    this.shells.push({
+      mesh: shellMesh,
+      vel,
+      rot: new Vector3(14 + Math.random() * 12, 12 + Math.random() * 12, 16 + Math.random() * 14),
+      life: 1.8,
+    });
+    if (this.shells.length > 28) {
+      const old = this.shells.shift()!;
+      this.scene.remove(old.mesh);
+    }
+
+    // Subtle rising translucent muzzle smoke puff
+    const muzzlePos = new Vector3(this.adsHeld ? 0 : 0.25, this.adsHeld ? -0.08 : -0.17, -0.82).applyMatrix4(
+      this.camera.matrixWorld
+    );
+    const smokeMat = new MeshBasicMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    const puff = new Mesh(this.smokeGeo, smokeMat);
+    puff.position.copy(muzzlePos);
+    this.scene.add(puff);
+    this.smokePuffs.push({
+      mesh: puff,
+      vel: new Vector3((Math.random() - 0.5) * 0.4, 0.9 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4),
+      life: 0.34,
+      maxLife: 0.34,
+    });
+  }
+
+  private updateShellsAndSmoke(dtSec: number): void {
+    const nextShells: ShellCasing3D[] = [];
+    for (const s of this.shells) {
+      s.life -= dtSec;
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        continue;
+      }
+      s.vel.y -= 18 * dtSec;
+      s.mesh.position.addScaledVector(s.vel, dtSec);
+      if (s.mesh.position.y < 0.04) {
+        s.mesh.position.y = 0.04;
+        s.vel.y *= -0.42;
+        s.vel.x *= 0.72;
+        s.vel.z *= 0.72;
+        s.rot.multiplyScalar(0.6);
+      }
+      s.mesh.rotation.x += s.rot.x * dtSec;
+      s.mesh.rotation.y += s.rot.y * dtSec;
+      s.mesh.rotation.z += s.rot.z * dtSec;
+      nextShells.push(s);
+    }
+    this.shells = nextShells;
+
+    const nextSmoke: SmokePuff3D[] = [];
+    for (const sm of this.smokePuffs) {
+      sm.life -= dtSec;
+      if (sm.life <= 0) {
+        this.scene.remove(sm.mesh);
+        (sm.mesh.material as Material).dispose();
+        continue;
+      }
+      sm.mesh.position.addScaledVector(sm.vel, dtSec);
+      const p = 1 - sm.life / sm.maxLife;
+      sm.mesh.scale.setScalar(1 + p * 2.8);
+      (sm.mesh.material as MeshBasicMaterial).opacity = (1 - p) * 0.22;
+      nextSmoke.push(sm);
+    }
+    this.smokePuffs = nextSmoke;
   }
 
   private updateDebris(dtSec: number): void {
