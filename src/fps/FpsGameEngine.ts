@@ -267,12 +267,13 @@ export class FpsGameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 0.94;
 
     this.scene = new Scene();
-    // Bake studio metallic reflection environment for Blender PBR GLB weapons & mechs
+    // Bake studio metallic reflection environment at controlled intensity (crisp specular without washing out walls!)
     const pmrem = new PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.36;
     pmrem.dispose();
 
     // Preload all 7 Blender hard-surface GLB models immediately in parallel
@@ -290,7 +291,7 @@ export class FpsGameEngine {
     const initH = canvas.clientHeight || 720;
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new Vector2(initW, initH), 0.28, 0.36, 0.96);
+    this.bloomPass = new UnrealBloomPass(new Vector2(initW, initH), 0.24, 0.32, 0.98);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 

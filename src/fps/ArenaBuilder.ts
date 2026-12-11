@@ -227,15 +227,15 @@ export function buildArena(scene: Scene): ArenaData {
   const speedPads: SpeedPad[] = [];
   const worldMeshes: Object3D[] = [];
 
-  // Bright, crisp Cloud9 sky-blue twilight stadium atmosphere
-  scene.background = new Color(0x162d52);
-  scene.fog = new FogExp2(0x19345e, 0.0072);
+  // Sleek, high-contrast Cloud9 midnight-blue esports stadium atmosphere (zero glare!)
+  scene.background = new Color(0x0b172c);
+  scene.fog = new FogExp2(0x0d1b33, 0.0068);
 
-  // Rich 3-point stadium lighting + Real-time Soft Shadows
-  const hemi = new HemisphereLight(0xe0f2fe, 0x263b59, 1.55);
+  // Balanced 3-point stadium lighting + Crisp Real-time Soft Shadows
+  const hemi = new HemisphereLight(0x93c5fd, 0x0f1b30, 0.62);
   scene.add(hemi);
 
-  const sun = new DirectionalLight(0xfffbeb, 2.05);
+  const sun = new DirectionalLight(0xfff7ed, 1.32);
   sun.position.set(28, 48, 22);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -248,37 +248,37 @@ export function buildArena(scene: Scene): ArenaData {
   sun.shadow.bias = -0.0006;
   scene.add(sun);
 
-  // Cool sky fill & warm arena rim lights for architectural depth
-  const rimBlue = new PointLight(0x38d6ff, 42, 72, 1.4);
+  // Controlled cyan & warm gold rim accents for architectural depth
+  const rimBlue = new PointLight(0x38d6ff, 22, 68, 1.5);
   rimBlue.position.set(-20, 14, -18);
   scene.add(rimBlue);
 
-  const rimGold = new PointLight(0xfbbf24, 28, 64, 1.4);
+  const rimGold = new PointLight(0xfbbf24, 16, 60, 1.5);
   rimGold.position.set(20, 14, 16);
   scene.add(rimGold);
 
-  // High-visibility architectural materials (bright steel-slate so dark/red enemies pop cleanly!)
-  const floorTex = makeGridTexture('#253956', 'rgba(125,211,252,0.22)', 'rgba(56,214,255,0.48)');
+  // Deep tactical steel-slate materials so metallic weapons, glowing neons & crimson enemies pop cleanly!
+  const floorTex = makeGridTexture('#16243a', 'rgba(125,211,252,0.16)', 'rgba(56,214,255,0.34)');
   floorTex.repeat.set(18, 18);
   const floorMat = new MeshStandardMaterial({
     map: floorTex,
-    roughness: 0.52,
-    metalness: 0.22,
+    roughness: 0.58,
+    metalness: 0.24,
   });
 
-  const wallTex = makeGridTexture('#2d4669', 'rgba(186,230,253,0.22)', 'rgba(56,214,255,0.58)');
+  const wallTex = makeGridTexture('#1a2c47', 'rgba(148,197,255,0.16)', 'rgba(56,214,255,0.42)');
   wallTex.repeat.set(8, 2);
   const wallMat = new MeshStandardMaterial({
     map: wallTex,
-    roughness: 0.45,
+    roughness: 0.54,
     metalness: 0.26,
   });
 
-  const coverTex = makeGridTexture('#38557c', 'rgba(186,230,253,0.32)', 'rgba(56,214,255,0.85)');
+  const coverTex = makeGridTexture('#203654', 'rgba(148,197,255,0.22)', 'rgba(56,214,255,0.62)');
   const coverMat = new MeshStandardMaterial({
     map: coverTex,
-    roughness: 0.36,
-    metalness: 0.34,
+    roughness: 0.44,
+    metalness: 0.32,
   });
 
   const rampMat = new MeshStandardMaterial({
