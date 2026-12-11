@@ -37,6 +37,8 @@ export class PlayStationView {
   private autoAttractEnabled = true;
   private lastUserActivityAt = Date.now();
   private rafId = 0;
+  private pingIntervalId = 0;
+  private destroyed = false;
   private lastFrameMs = 0;
   private opsOpen = false;
   private pointerLocked = false;
@@ -613,13 +615,20 @@ export class PlayStationView {
       }
     });
 
-    window.setInterval(() => {
+    this.pingIntervalId = window.setInterval(() => {
       this.sync.send({ type: 'PING', payload: { from: 'station', at: Date.now() } });
       if (this.stageMonitorConnected && Date.now() - this.lastStagePongAt > 8000) {
         this.stageMonitorConnected = false;
       }
       this.updateSyncBadge();
     }, 3000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.audio.suspend();
+    });
+    const onUnload = () => this.destroy();
+    window.addEventListener('pagehide', onUnload);
+    window.addEventListener('beforeunload', onUnload);
   }
 
   private showHitMarker(headshot: boolean, kill: boolean, dmg: number): void {
@@ -1160,6 +1169,17 @@ export class PlayStationView {
   }
 
   destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
     cancelAnimationFrame(this.rafId);
+    window.clearInterval(this.pingIntervalId);
+    try {
+      if (document.pointerLockElement) document.exitPointerLock();
+    } catch {
+      // Ignore if document is unloading
+    }
+    this.audio.dispose();
+    this.engine.dispose();
+    this.sync.destroy();
   }
 }

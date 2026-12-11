@@ -24,7 +24,22 @@ export class SynthAudioEngine {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.muted) this.suspend();
     return this.muted;
+  }
+
+  suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  dispose(): void {
+    if (this.ctx) {
+      const c = this.ctx;
+      this.ctx = null;
+      void c.close().catch(() => {});
+    }
   }
 
   private osc(

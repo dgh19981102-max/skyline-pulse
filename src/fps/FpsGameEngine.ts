@@ -2074,4 +2074,16 @@ export class FpsGameEngine {
     this.lastTelemetryAt = now;
     this.hooks.onTelemetry?.(this.getTelemetrySnapshot());
   }
+
+  dispose(): void {
+    this.clearKeys();
+    this.clearWorldEntities();
+    try {
+      this.composer.dispose();
+      this.bloomPass.dispose();
+      this.renderer.dispose();
+    } catch {
+      // Safe teardown on tab unload
+    }
+  }
 }
