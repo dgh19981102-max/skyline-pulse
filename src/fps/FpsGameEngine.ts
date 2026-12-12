@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Line, LineBasicMaterial, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Raycaster, RingGeometry, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, IcosahedronGeometry, Line, LineBasicMaterial, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Raycaster, RingGeometry, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -23,7 +23,7 @@ import type {
   SessionState,
   WeaponId,
 } from '../types';
-import { buildArena, isInSkyDeckZone, sampleRampHeight, type ArenaData } from './ArenaBuilder';
+import { buildArena, isInSkyDeckZone, sampleRampHeight, type ArenaData, type GlassPane3D } from './ArenaBuilder';
 import { buildBotModel, type BotKind, type BuiltBotModel } from './EnemyModelFactory';
 import { preloadAllModels } from './ModelLibrary';
 import { WeaponViewModel } from './WeaponViewModel';
@@ -34,6 +34,9 @@ interface Bot3D {
   model: BuiltBotModel;
   hp: number;
   maxHp: number;
+  shieldHp: number;
+  maxShieldHp: number;
+  shieldHitFade: number;
   speed: number;
   fireCdMs: number;
   hitFlashMs: number;
@@ -82,6 +85,13 @@ interface Tracer3D {
 }
 
 interface Debris3D {
+  mesh: Mesh;
+  vel: Vector3;
+  rot: Vector3;
+  life: number;
+}
+
+interface GlassShard3D {
   mesh: Mesh;
   vel: Vector3;
   rot: Vector3;
@@ -213,6 +223,7 @@ export class FpsGameEngine {
   private enemyOrbs: EnemyOrb3D[] = [];
   private tracers: Tracer3D[] = [];
   private debris: Debris3D[] = [];
+  private glassShards: GlassShard3D[] = [];
   private shells: ShellCasing3D[] = [];
   private smokePuffs: SmokePuff3D[] = [];
   private raycaster = new Raycaster();
@@ -222,6 +233,24 @@ export class FpsGameEngine {
   private topScoreProvider: () => number;
 
   private debrisGeo = new BoxGeometry(0.24, 0.24, 0.24);
+  private glassShardGeo = (() => {
+    const g = new BufferGeometry();
+    g.setAttribute(
+      'position',
+      new Float32BufferAttribute([0, 0.26, 0, -0.19, -0.14, 0.03, 0.22, -0.1, -0.02], 3)
+    );
+    g.computeVertexNormals();
+    return g;
+  })();
+  private glassShardMat = new MeshStandardMaterial({
+    color: 0xc2e9ff,
+    emissive: 0x0e3a52,
+    roughness: 0.08,
+    metalness: 0.22,
+    transparent: true,
+    opacity: 0.74,
+    side: DoubleSide,
+  });
   private shellGeo = new CylinderGeometry(0.011, 0.011, 0.048, 8);
   private brassShellMat = new MeshStandardMaterial({
     color: 0xfbbf24,
@@ -343,6 +372,13 @@ export class FpsGameEngine {
       b.alive = true;
       b.respawnTimerMs = 0;
       b.group.visible = true;
+    }
+  }
+
+  private resetGlassPanes(): void {
+    for (const gp of this.arena.glassPanes) {
+      gp.broken = false;
+      gp.mesh.visible = true;
     }
   }
 
@@ -486,6 +522,7 @@ export class FpsGameEngine {
   ): void {
     this.clearWorldEntities();
     this.resetBarrels();
+    this.resetGlassPanes();
     this.playerName = playerName.trim().slice(0, 18) || 'SKY_OP';
     this.mode = mode;
     this.difficulty = difficulty;
@@ -567,6 +604,7 @@ export class FpsGameEngine {
     this.clearKeys();
     this.clearWorldEntities();
     this.resetBarrels();
+    this.resetGlassPanes();
     this.pos.set(0, 6.5, 26);
     this.yaw = 0;
     this.pitch = -0.18;
@@ -587,6 +625,8 @@ export class FpsGameEngine {
     this.tracers = [];
     for (const d of this.debris) this.scene.remove(d.mesh);
     this.debris = [];
+    for (const gs of this.glassShards) this.scene.remove(gs.mesh);
+    this.glassShards = [];
     for (const sh of this.shells) this.scene.remove(sh.mesh);
     this.shells = [];
     for (const sm of this.smokePuffs) {
@@ -663,8 +703,9 @@ export class FpsGameEngine {
       this.ejectShellAndSmoke(this.weaponId);
     }
 
-    // Shootable objects: walls + bots + explosive barrels + glowing power-ups (shoot to activate!)
+    // Shootable objects: walls + shatterable glass + bots + explosive barrels + glowing power-ups
     const targets: Object3D[] = [...this.arena.worldMeshes];
+    for (const gp of this.arena.glassPanes) if (!gp.broken) targets.push(gp.mesh);
     for (const b of this.bots) targets.push(...b.model.hitMeshes);
     for (const br of this.barrels) if (br.alive) targets.push(br.hitMesh);
     for (const pu of this.powerUps) targets.push(pu.hitMesh);
@@ -704,10 +745,20 @@ export class FpsGameEngine {
       for (const h of hits) {
         const ud = h.object.userData as {
           botId?: string;
-          zone?: 'head' | 'body';
+          zone?: 'head' | 'body' | 'shield';
           barrelId?: string;
           powerUpId?: string;
+          glassId?: string;
         };
+
+        // 可击碎钢化玻璃护栏（击碎后子弹继续穿透命中后方目标！）
+        if (ud.glassId) {
+          const pane = this.arena.glassPanes.find((gp) => gp.id === ud.glassId && !gp.broken);
+          if (pane) {
+            this.shatterGlassPane(pane, h.point);
+          }
+          continue;
+        }
 
         // Shootable Explosive Cyber Barrel!
         if (ud.barrelId) {
@@ -736,11 +787,52 @@ export class FpsGameEngine {
           this.spawnImpactSparks(endPoint, 0x7dd3fc, 4);
           break;
         }
-        if (hitBotIds.has(ud.botId)) continue;
-        hitBotIds.add(ud.botId);
 
         const bot = this.bots.find((b) => b.id === ud.botId);
         if (!bot) continue;
+
+        // Boss 六边形 GLSL 能量护盾拦截层
+        if (ud.zone === 'shield') {
+          if (bot.shieldHp <= 0) continue;
+          if (hitBotIds.has(ud.botId)) continue;
+          hitBotIds.add(ud.botId);
+
+          endPoint = h.point.clone();
+          const dmg = Math.round(spec.damage);
+          bot.shieldHp = Math.max(0, bot.shieldHp - dmg);
+          bot.shieldHitFade = 1.0;
+          totalDmg += dmg;
+          this.bossDamageDealt += dmg;
+          if (bot.model.shieldMat) {
+            bot.model.shieldMat.uniforms.uHitPos.value.copy(endPoint);
+            bot.model.shieldMat.uniforms.uHitStrength.value = 1.0;
+            bot.model.shieldMat.uniforms.uIntegrity.value =
+              bot.shieldHp / Math.max(1, bot.maxShieldHp);
+          }
+
+          anyHit = true;
+          this.spawnImpactSparks(endPoint, 0xfbbf24, 8);
+
+          if (bot.shieldHp <= 0) {
+            if (bot.model.shieldMesh) bot.model.shieldMesh.visible = false;
+            this.screenShake = Math.max(this.screenShake, 0.38);
+            this.spawnBlastSphere(bot.model.group.position.clone(), 0xfbbf24, 6.8, 0.42);
+            this.spawnShatterDebris(endPoint, 0xfbbf24, 18);
+            this.hooks.onBanner?.(
+              '⚡ BOSS HEX SHIELD SHATTERED!',
+              'GOLDEN CORE EXPOSED — AIM FOR 2.5x CRIT!',
+              'gold'
+            );
+            this.hooks.onKillFeed?.('⚡ APEX SENTINEL HEX SHIELD BROKEN', true);
+            if (!this.isAttractMode) this.audio.playShieldBreak();
+          } else if (!this.isAttractMode) {
+            this.audio.playShieldHit();
+          }
+          break;
+        }
+
+        if (hitBotIds.has(ud.botId)) continue;
+        hitBotIds.add(ud.botId);
 
         endPoint = h.point.clone();
         const isHead = ud.zone === 'head';
@@ -1195,7 +1287,10 @@ export class FpsGameEngine {
       this.adsHeld,
       reloadProgress,
       ammoRatio,
-      this.overclockLeftMs > 0
+      this.overclockLeftMs > 0,
+      this.ammo[this.weaponId],
+      curSpec.magSize,
+      this.reloadLeftMs > 0
     );
 
     this.updateCameraTransform();
@@ -1466,7 +1561,11 @@ export class FpsGameEngine {
     if (wave === 3 && !this.bossSpawned) {
       this.bossSpawned = true;
       this.spawnBot('boss', new Vector3(0, 6.2, -14));
-      this.hooks.onBanner?.('⚠ APEX SENTINEL DEPLOYED', 'SHOOT THE PULSING GOLDEN CORE (2.5x CRIT)!', 'danger');
+      this.hooks.onBanner?.(
+        '⚠ APEX SENTINEL DEPLOYED',
+        'SHATTER ITS HEX ENERGY SHIELD TO EXPOSE 2.5x CORE!',
+        'danger'
+      );
       this.lastEvent = { text: 'APEX SENTINEL 3D BOSS ENTERED!', tone: 'danger', at: Date.now() };
       if (!this.isAttractMode) this.audio.playBossSpawn();
     }
@@ -1526,6 +1625,7 @@ export class FpsGameEngine {
       speed = 2.7 * diff.enemySpeedMult;
     }
 
+    const maxShieldHp = kind === 'boss' ? Math.round(hp * 0.45) : 0;
     this.scene.add(model.group);
     this.bots.push({
       id,
@@ -1533,6 +1633,9 @@ export class FpsGameEngine {
       model,
       hp,
       maxHp: hp,
+      shieldHp: maxShieldHp,
+      maxShieldHp,
+      shieldHitFade: 0,
       speed,
       fireCdMs: (1_300 + Math.random() * 900) * diff.enemyFireIntervalMult,
       hitFlashMs: 0,
@@ -1559,6 +1662,13 @@ export class FpsGameEngine {
 
       if (b.model.hpBarGroup.visible) {
         b.model.hpBarGroup.lookAt(this.camera.position);
+      }
+
+      if (b.model.shieldMat && b.shieldHp > 0) {
+        b.model.shieldMat.uniforms.uTime.value = this.elapsedMs * 0.001;
+        b.shieldHitFade = Math.max(0, b.shieldHitFade - dtSec * 3.6);
+        b.model.shieldMat.uniforms.uHitStrength.value = b.shieldHitFade;
+        b.model.shieldMat.uniforms.uIntegrity.value = b.shieldHp / Math.max(1, b.maxShieldHp);
       }
 
       const anim = b.model.animParts;
@@ -1876,6 +1986,49 @@ export class FpsGameEngine {
     this.smokePuffs = nextSmoke;
   }
 
+  private shatterGlassPane(pane: GlassPane3D, impactPoint: Vector3): void {
+    pane.broken = true;
+    pane.mesh.visible = false;
+    if (!this.isAttractMode) this.audio.playGlassShatter();
+
+    for (let i = 0; i < 18; i++) {
+      const m = new Mesh(this.glassShardGeo, this.glassShardMat);
+      m.scale.set(
+        0.55 + Math.random() * 0.95,
+        0.55 + Math.random() * 0.95,
+        0.55 + Math.random() * 0.95
+      );
+      m.position.set(
+        pane.center.x + (Math.random() - 0.5) * 2.2,
+        pane.center.y + (Math.random() - 0.5) * 0.9,
+        pane.center.z + (Math.random() - 0.5) * 2.2
+      );
+      m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      this.scene.add(m);
+
+      const push = m.position.clone().sub(impactPoint).normalize();
+      this.glassShards.push({
+        mesh: m,
+        vel: new Vector3(
+          push.x * (2.5 + Math.random() * 4.5) + (Math.random() - 0.5) * 3.5,
+          1.4 + Math.random() * 3.8,
+          push.z * (2.5 + Math.random() * 4.5) + (Math.random() - 0.5) * 3.5
+        ),
+        rot: new Vector3(
+          (Math.random() - 0.5) * 16,
+          (Math.random() - 0.5) * 16,
+          (Math.random() - 0.5) * 16
+        ),
+        life: 1.45 + Math.random() * 0.85,
+      });
+    }
+
+    if (this.glassShards.length > 90) {
+      const drop = this.glassShards.splice(0, this.glassShards.length - 90);
+      for (const gs of drop) this.scene.remove(gs.mesh);
+    }
+  }
+
   private updateDebris(dtSec: number): void {
     const next: Debris3D[] = [];
     for (const d of this.debris) {
@@ -1898,6 +2051,29 @@ export class FpsGameEngine {
       next.push(d);
     }
     this.debris = next;
+
+    const nextShards: GlassShard3D[] = [];
+    for (const gs of this.glassShards) {
+      gs.life -= dtSec;
+      if (gs.life <= 0) {
+        this.scene.remove(gs.mesh);
+        continue;
+      }
+      gs.vel.y -= 19.5 * dtSec;
+      gs.mesh.position.addScaledVector(gs.vel, dtSec);
+      if (gs.mesh.position.y < 0.08) {
+        gs.mesh.position.y = 0.08;
+        gs.vel.y *= -0.35;
+        gs.vel.x *= 0.68;
+        gs.vel.z *= 0.68;
+        gs.rot.multiplyScalar(0.65);
+      }
+      gs.mesh.rotation.x += gs.rot.x * dtSec;
+      gs.mesh.rotation.y += gs.rot.y * dtSec;
+      gs.mesh.rotation.z += gs.rot.z * dtSec;
+      nextShards.push(gs);
+    }
+    this.glassShards = nextShards;
   }
 
   private stepAttractFpsAI(dtSec: number): void {

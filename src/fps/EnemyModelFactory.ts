@@ -1,4 +1,5 @@
-import { BoxGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PlaneGeometry, SphereGeometry, TorusGeometry } from 'three';
+import { BoxGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PlaneGeometry, ShaderMaterial, SphereGeometry, TorusGeometry } from 'three';
+import { createHexShieldMaterial } from './HexShieldShader';
 import { cloneGlbModel } from './ModelLibrary';
 
 export type BotKind = 'striker' | 'heavy' | 'drone' | 'boss';
@@ -10,6 +11,9 @@ export interface BuiltBotModel {
   bodyMaterials: MeshStandardMaterial[];
   hpBarGroup: Group;
   hpBarFill: Mesh;
+  /** Boss 专属 GLSL 六边形蜂窝能量护盾 */
+  shieldMesh?: Mesh;
+  shieldMat?: ShaderMaterial;
   /** Animated sub-parts updated every frame */
   animParts: {
     leftLeg?: Object3D;
@@ -143,6 +147,16 @@ export function buildBotModel(
             : createHpBar(1.05, 2.38);
     group.add(hpBar.group);
 
+    let shieldMesh: Mesh | undefined;
+    let shieldMat: ShaderMaterial | undefined;
+    if (kind === 'boss') {
+      shieldMat = createHexShieldMaterial();
+      shieldMesh = new Mesh(new CylinderGeometry(3.65, 3.65, 5.4, 36, 1, true), shieldMat);
+      shieldMesh.userData = { botId: id, zone: 'shield' };
+      group.add(shieldMesh);
+      hitMeshes.push(shieldMesh);
+    }
+
     return {
       group,
       hitMeshes,
@@ -150,6 +164,8 @@ export function buildBotModel(
       bodyMaterials,
       hpBarGroup: hpBar.group,
       hpBarFill: hpBar.fill,
+      shieldMesh,
+      shieldMat,
       animParts,
     };
   }
@@ -456,6 +472,12 @@ export function buildBotModel(
   const hpBar = createHpBar(3.6, 3.2);
   group.add(hpBar.group);
 
+  const shieldMat = createHexShieldMaterial();
+  const shieldMesh = new Mesh(new CylinderGeometry(3.65, 3.65, 5.4, 36, 1, true), shieldMat);
+  shieldMesh.userData = { botId: id, zone: 'shield' };
+  group.add(shieldMesh);
+  hitMeshes.push(shieldMesh);
+
   return {
     group,
     hitMeshes,
@@ -463,6 +485,8 @@ export function buildBotModel(
     bodyMaterials,
     hpBarGroup: hpBar.group,
     hpBarFill: hpBar.fill,
+    shieldMesh,
+    shieldMat,
     animParts,
   };
 }

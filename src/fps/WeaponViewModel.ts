@@ -1,5 +1,6 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, PerspectiveCamera, PointLight } from 'three';
+import { BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, PerspectiveCamera, PointLight } from 'three';
 import type { WeaponId } from '../types';
+import { DiegeticAmmoScreen, makeWeaponLiveryTexture } from './IndustrialTextures';
 import { cloneGlbModel, onModelsReady } from './ModelLibrary';
 
 /**
@@ -11,6 +12,13 @@ export class WeaponViewModel {
   private models: Record<WeaponId, Group>;
   private ammoBars: Record<WeaponId, Mesh>;
   private activeId: WeaponId = 'vortex';
+
+  /** 枪身后置实时 OLED 弹药数显屏（腰射与开镜均清晰可读） */
+  private ammoScreen = new DiegeticAmmoScreen();
+  private ammoScreenMat = new MeshBasicMaterial({
+    map: this.ammoScreen.texture,
+    side: DoubleSide,
+  });
 
   private muzzleFlash: Mesh;
   private muzzleLight: PointLight;
@@ -59,16 +67,34 @@ export class WeaponViewModel {
   }
 
   private upgradeToGlbWeapons(): void {
+    const liverySpec: Record<WeaponId, [string, string, string]> = {
+      vortex: ['MK-IX', 'VORTEX AUTO // C9', '#38d6ff'],
+      operator: ['V / 09', 'EM RAIL SNIPER', '#f59e0b'],
+      pulse12: ['P / 12', 'BREACHER 12G', '#f59e0b'],
+    };
+
     for (const id of ['vortex', 'operator', 'pulse12'] as WeaponId[]) {
       const glb = cloneGlbModel(id, true);
       if (!glb) continue;
       let ammoBar: Mesh | null = null;
+      const [code, tag, accent] = liverySpec[id];
+      const decalMat = new MeshStandardMaterial({
+        map: makeWeaponLiveryTexture(code, tag, accent),
+        roughness: 0.34,
+        metalness: 0.25,
+        side: DoubleSide,
+      });
+
       glb.traverse((obj) => {
         if (obj instanceof Mesh) {
           obj.castShadow = false;
           obj.receiveShadow = false;
           if (obj.name === 'AmmoRail') {
             ammoBar = obj;
+          } else if (obj.name === 'AmmoScreen') {
+            obj.material = this.ammoScreenMat;
+          } else if (obj.name === 'DecalLeft' || obj.name === 'DecalRight') {
+            obj.material = decalMat;
           }
         }
       });
@@ -208,8 +234,20 @@ export class WeaponViewModel {
     adsActive: boolean,
     reloadProgress: number | null,
     ammoRatio = 1,
-    overclocked = false
+    overclocked = false,
+    ammo = 30,
+    maxAmmo = 30,
+    reloading = false
   ): void {
+    // 实时刷新枪身后置 OLED 数字弹药屏
+    const screenMeta: Record<WeaponId, [string, string]> = {
+      vortex: ['MK-IX', 'AUTO'],
+      operator: ['V / 09', 'RAIL'],
+      pulse12: ['P / 12', '12G'],
+    };
+    const [wCode, wMode] = screenMeta[this.activeId];
+    this.ammoScreen.update(ammo, maxAmmo, wCode, wMode, reloading, overclocked);
+
     // Live diegetic ammo energy bar color & scale on weapon side rail!
     const bar = this.ammoBars[this.activeId];
     if (bar) {
@@ -273,10 +311,10 @@ export class WeaponViewModel {
     const reloadDip = reloadProgress !== null ? Math.sin(reloadProgress * Math.PI) : 0;
     const inspPhase = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.25) * Math.PI) : 0;
 
-    // Base hip vs ADS positions
+    // Base hip vs ADS positions (ADS centers directly through the 3D octagonal holo sight!)
     const baseX = 0.27 * (1 - this.adsBlend) - inspPhase * 0.14;
-    const baseY = -0.23 * (1 - this.adsBlend) + -0.155 * this.adsBlend + inspPhase * 0.06;
-    const baseZ = -0.47 * (1 - this.adsBlend) + -0.34 * this.adsBlend;
+    const baseY = -0.23 * (1 - this.adsBlend) + -0.135 * this.adsBlend + inspPhase * 0.06;
+    const baseZ = -0.47 * (1 - this.adsBlend) + -0.32 * this.adsBlend;
 
     this.root.position.set(
       baseX + this.swayX + bobX,

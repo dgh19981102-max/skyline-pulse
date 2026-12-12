@@ -208,4 +208,28 @@ export class SynthAudioEngine {
   playBoostPad(): void {
     this.osc(320, 0.18, 'triangle', 0.15, 780);
   }
+
+  /** 钢化玻璃护栏破碎音效（高频碎晶爆裂 + 玻璃碎片哗啦声） */
+  playGlassShatter(): void {
+    this.noise(0.16, 0.24, 'highpass', 3400);
+    this.osc(2400, 0.06, 'sine', 0.12, 920);
+    this.osc(3700, 0.09, 'triangle', 0.1, 1450);
+    this.noise(0.12, 0.14, 'highpass', 4800, 0.045);
+    this.osc(3100, 0.05, 'sine', 0.07, 1700, 0.045);
+  }
+
+  /** Boss 六边形能量护盾受击折射音效 */
+  playShieldHit(): void {
+    this.osc(720, 0.08, 'sine', 0.15, 1340);
+    this.osc(360, 0.09, 'triangle', 0.1, 520);
+    this.noise(0.05, 0.08, 'bandpass', 2800);
+  }
+
+  /** Boss 六边形能量护盾击破过载音效 */
+  playShieldBreak(): void {
+    this.noise(0.32, 0.28, 'bandpass', 1600);
+    this.osc(980, 0.26, 'sawtooth', 0.18, 140);
+    this.osc(1480, 0.18, 'sine', 0.16, 420);
+    this.osc(220, 0.3, 'triangle', 0.2, 65, 0.06);
+  }
 }
