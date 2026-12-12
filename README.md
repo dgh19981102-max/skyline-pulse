@@ -1,47 +1,54 @@
-# SKYLINE OPS 2.0 — 3D WebGL Esports Mega-Stadium Booth FPS
+# SKYLINE OPS 3.0 — Brutalist 3D WebGL Esports Booth FPS
 
 > **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 — Category 3: Event Mini Game**  
-> A zero-install, **60FPS Three.js WebGL 3D First-Person Tactical Shooter** with **7 original Blender 5.3 hard-surface PBR `.glb` models** (`1.0 MB` total), PMREM metallic reflections, a 360° **Esports Mega-Stadium** with floating holographic Jumbotron & sweeping volumetric searchlights, selective `UnrealBloomPass` glow, 3D physical shell ejection, and a zero-Wi-Fi **2nd-Monitor Stage TV Broadcast** (`3.13 kB gzip` — zero Three.js loaded on the spectator display!).
+> A zero-install, **60FPS Three.js WebGL 3D First-Person Tactical Shooter** set inside a weathered **Brutalist Concrete Testing Facility (`CLOUD9 // SECTOR 09`)** with **7 tri-tone Blender 5.3 industrial PBR `.glb` models**, articulated **first-person tactical gloved hands**, a **live rear-receiver OLED digital ammo display**, **12 shootable shatterable glass railings**, a custom **GLSL Hexagonal Energy Shield Boss**, and a zero-Wi-Fi **2nd-Monitor Stage TV Broadcast** (`3.13 kB gzip` — zero Three.js loaded on the spectator display!).
 
 - **Live Playable 3D FPS Station (`/`)**: [https://dgh19981102-max.github.io/skyline-pulse/](https://dgh19981102-max.github.io/skyline-pulse/)
 - **2nd-Monitor Live Stage TV (`/#stage`)**: [https://dgh19981102-max.github.io/skyline-pulse/#stage](https://dgh19981102-max.github.io/skyline-pulse/#stage)
 - **Bonus Category Entry (*Best AI-Powered Workflow Story*)**: [`AI_SHOWCASE.md`](./AI_SHOWCASE.md)
 - **License**: [MIT License](./LICENSE)
 
-![SKYLINE OPS 2.0 Mega-Stadium with Floating Jumbotron, Grandstands & Blender PULSE-12 Side-Saddle Shells](./docs/media/skyline-ops-3d-arena.png)
+![SKYLINE OPS 3.0 — Gloved FPS Hands, Live OLED Ammo Counter, Brutalist Concrete & Skylight God Rays](./docs/media/skyline-ops-3d-arena.png)
 
 ---
 
-## 7 Original Blender 5.3 Hard-Surface PBR Models (`public/models/*.glb`)
+## What's New in SKYLINE OPS 3.0 (`v16`)
 
-Built natively in **Blender 5.3.1** (`bmesh` multi-segment bevels, notched Picatinny rails, translucent holo optics, hydraulics, dorsal missile pods, and rune-studded gyro rings) and cached offline in the PWA Service Worker (`public/sw.js`):
+1. **Articulated First-Person Tactical Gloved Hands & Live Diegetic OLED Ammo Display (`src/fps/WeaponViewModel.ts`, `src/fps/IndustrialTextures.ts`)**
+   - Every weapon is gripped by sculpted **tactical gloved hands & forearms with an armored glowing wrist-pad**, rotating naturally during `[F]` weapon inspects.
+   - Mounted directly on each weapon's rear receiver is a **live `256×128` `CanvasTexture` OLED digital ammo display** showing remaining rounds, weapon code (`MK-IX`, `V / 09`, `P / 12`), fire mode, and dynamic low-ammo / reload / overclock color alerts, paired with **stenciled industrial side-panel livery & barcodes**.
+   - **Octagonal chamfered 3D holographic reflex sights** provide clean view-through ADS on the rifle and shotgun.
 
-![7 Original Blender 5.3 Hard-Surface PBR Models Showcase](./docs/media/blender-models-showcase.png)
+![OPERATOR V/09 10-Clamp Electromagnetic Rail Sniper — Live [F] Weapon Inspect](./docs/media/skyline-ops-v3-inspect.png)
 
-- **`[1] VORTEX-9 Pulse Rifle` (`vortex9.glb`, 170 KB)**: Under-barrel angled foregrip, right-side green PEQ laser module, notched Picatinny rail, open-frame holographic reflex sight, chrome stepped barrel, trigger guard, glowing energy mag, and live diegetic `AmmoRail` + `[F]` VALORANT-style inspect.
-- **`[2] SKYLINE OP Rail Sniper` (`operator.glb`, 131 KB)**: Skeletonized sniper stock, folded tactical bipod, 7 gold electromagnetic accelerator coils, elevation/windage scope turrets, full-screen RMB holographic scope, and piercing laser tracers.
-- **`[3] PULSE-12 Combat Shotgun` (`pulse12.glb`, 120 KB)**: Twin heavy chrome barrels, perforated top heat shield, ribbed pump forend, ghost-ring iron sight, and **4 visible crimson/brass 12-gauge shells mounted on a side-saddle carrier**.
-- **4 Articulated Mechs & Raid Boss**: `CYBER STRIKER` (`striker.glb`, 82 KB — V-armor, waist pistons, dual-antenna aero helmet), `AEGIS TITAN HEAVY` (`heavy.glb`, 136 KB — twin dorsal 6-cell missile pods, 6-barrel rotary Gatlings & gold T-visor), `VALKYRIE DRONE` (`drone.glb`, 144 KB — swept V-tail fins, iris camera gimbal, 4-strut ducted rotors), and `APEX SENTINEL` (`boss.glb`, 224 KB, 10,584 faces — 6 opening armor petals, 8-node rune-studded dual gyro rings, 4 obelisk pylons & pulsing golden `2.5x` crit core).
+2. **Custom GLSL Hexagonal Honeycomb Boss Shield & Shatterable 3D Glass Railings (`src/fps/HexShieldShader.ts`, `src/fps/FpsGameEngine.ts`)**
+   - **APEX SENTINEL Boss** deploys inside an analytical **GLSL hexagonal energy shield** with Fresnel rim falloff, vertical scan waves, low-integrity crimson shift, and **real-time 3D bullet hit-point impact flares & shockwave ripples**. Shatter the shield first to expose its `2.5x` critical core!
+   - **12 Shootable Tempered Glass Railings** along the upper catwalks shatter on impact into tumbling 3D triangular glass shards with Web Audio crystal-shatter SFX while bullets pierce cleanly through.
+
+![APEX SENTINEL Boss with Custom GLSL Hexagonal Energy Shield & 3D Brass Shell Ejection](./docs/media/skyline-ops-v3-boss-shield.png)
+
+3. **7 Tri-Tone Blender 5.3 Industrial PBR Models (`public/models/*.glb`)**
+   - Sculpted in **Blender 5.3.1** (matte charcoal + satin white polymer + molten amber / Cloud9 cyan) and cached offline via versioned PWA URLs (`?v30`):
+
+![7 Tri-Tone Blender 5.3 Industrial PBR Models Showcase](./docs/media/blender-models-showcase.png)
+
+   - **`[1] VORTEX-9 (MK-IX)` (`vortex9.glb`)**: Slotted 7-clamp amber coil shroud, PEQ laser, octagonal holo sight, live rear OLED screen, side livery decals, and gloved FPS hands.
+   - **`[2] OPERATOR (V / 09)` (`operator.glb`)**: 10-clamp exposed glowing electromagnetic coil rail barrel, stenciled `V / 09` armor panels, full-screen RMB scope, and piercing laser tracers.
+   - **`[3] PULSE-12 (P / 12)` (`pulse12.glb`)**: Heavy breacher twin barrels, 4 visible crimson/brass side-saddle shells, octagonal holo sight, and rear OLED counter.
+   - **4 Articulated Hostiles & Raid Boss**: `STRIKER` (`striker.glb`), `HEAVY TITAN` (`heavy.glb`, twin dorsal 6-cell missile pods & rotary Gatlings), `VALKYRIE DRONE` (`drone.glb`, V-tail twin rotors), and `APEX SENTINEL` (`boss.glb`, 72 meshes / 14,100 faces, twin 6-barrel missile pods, mechanical iris core & GLSL Hex Shield).
 
 ---
 
-## Core Arena, Combat & Booth Features
+## Core Arena, Difficulty Economy & Booth Architecture
 
-1. **66m × 66m Interactive 3D Esports Mega-Stadium (`src/fps/ArenaBuilder.ts`)**
-   - **High-Contrast Anti-Glare Lighting**: Calibrated `PMREMGenerator` + `RoomEnvironment` (`environmentIntensity: 0.36`), `2048×2048` `PCFSoftShadowMap` shadows, and selective `EffectComposer + UnrealBloomPass + OutputPass` (`threshold: 0.98`) so metallic bevels and neon rings pop without glare.
-   - **Grand Finals Atmosphere**: 360° tiered spectator grandstands with shimmering crowd LEDs, slowly rotating 4-sided floating **Holographic Jumbotron**, overhead neon sky ring & steel trusses, and 4 sweeping additive volumetric searchlights.
-   - **Tactical Verticality & Interactive Props**: 4 smooth walkable/slideable ramps (`sampleRampHeight`), golden **Central Sky Deck (`1.25x` High-Ground Score Multiplier)**, 4 Jump Pads, 2 Speed Boost Strips, 6 shootable Explosive Cyber Barrels (`9.5m` AoE, `14s` respawn), and 3 shootable 3D Power-Ups (**🛡 Shield / 💥 EMP Clear / ⚡ Overclock**).
-   - **Tactile Gunplay**: Spinning **3D physical brass & crimson shotgun shell ejection**, rising muzzle smoke puffs, **36m rotating minimap radar**, **360° directional damage arc**, **`[E]` Bullet Time**, `0.35s` **Boss/ACE cinematic slow-mo finishers**, pure Web Audio synthesized SFX, and **plug-and-play USB Gamepad API** support.
-
-2. **3-Tier Booth Difficulty & Balanced Leaderboard Economy (`src/engine/ScoringSystem.ts`)**
-   - **🟢 ROOKIE (`1.0x`, Cap `12,000`)**: `Ground ≤3 / Air ≤1`, `150 HP`, auto-regen, generous headshot hitbox & gentle aim assist — walk-up fans score headshots within 10 seconds.
-   - **🔵 VETERAN (`1.2x`, Cap `25,000`)**: `Ground ≤5 / Air ≤2`, `100 HP` — balanced esports pacing.
-   - **🔴 NIGHTMARE (`1.5x`, Unlimited)**: `Ground ≤8 / Air ≤4`, `1.2x` enemy damage (`22`), **strictly zero HP healing**, shield pickups grant **8s temporary over-shield only** — the proving ground for the `#1` Booth Crown.
-
-3. **Zero-Wi-Fi Dual-Screen Broadcast & 12-Hour Kiosk Resilience (`src/booth/`)**
-   - **Screen 1 (`/`) & Screen 2 (`/#stage`)**: Instant `<5ms` local sync over `BroadcastChannel` + `localStorage` fallback + Network-First PWA Service Worker (`public/sw.js` caching all 7 `.glb` models offline!), with one-click offline dual-screen launcher (`start-booth.bat` / `npm run booth`).
-   - **Code-Split Efficiency**: `StageMonitorView.js` loads only **`3.13 kB gzip` (0 KB Three.js)**; `PlayStationView.js` is **`34.32 kB gzip`** (`+ 165.19 kB gzip` `three-core` including `GLTFLoader`, `RoomEnvironment`, and `UnrealBloomPass`).
-   - **Kiosk Guardrails**: Post-match **stage-alias signing**, **minimalist Idle Champion Display** showing only the `#1` champion's alias & score, 1080×1350 PNG Combat Card export, CSV Ops export, two-click destructive wipe confirmation, color-pooled WebGL materials, and clean `pagehide`/`beforeunload` audio & GPU disposal.
+- **Brutalist 66m × 66m Testing Facility (`src/fps/ArenaBuilder.ts`)**: Procedural weathered concrete PBR maps (Albedo + Bump + Roughness), stenciled sector walls (`09`, `07`, `R/07`, `C9`), yellow-black hazard stripes, overhead coffered skylight grid with 6 diagonal volumetric god rays, golden **Sky Deck (`1.25x` High-Ground Bonus)**, 4 Jump Pads, 2 Speed Strips, 6 Explosive Barrels, and 3 shootable 3D Power-Ups (**🛡 Shield / 💥 EMP Clear / ⚡ Overclock**).
+- **3-Tier Booth Difficulty & Anti-Farming Score Economy (`src/engine/ScoringSystem.ts`)**:
+  - **🟢 ROOKIE (`1.0x`, Cap `12,000`)**: `Ground ≤3 / Air ≤1`, `150 HP`, auto-regen & gentle aim assist — walk-up fans score headshots in 10 seconds.
+  - **🔵 VETERAN (`1.2x`, Cap `25,000`)**: `Ground ≤5 / Air ≤2`, `100 HP` — balanced esports pacing.
+  - **🔴 NIGHTMARE (`1.5x`, Unlimited)**: `Ground ≤8 / Air ≤4`, `1.2x` enemy damage (`22`), **strictly zero HP healing**, shield pickups grant **8s temporary over-shield only** — true proving ground for the `#1` Booth Crown.
+- **Zero-Wi-Fi Dual-Screen Broadcast & 12-Hour Kiosk Resilience (`src/booth/`)**:
+  - Instant `<5ms` local sync between Play Station (`/`) and Stage TV (`/#stage`, **`3.13 kB gzip`, 0 KB Three.js**) over `BroadcastChannel` + `localStorage` + Network-First PWA Service Worker (`public/sw.js`).
+  - Post-match **stage-alias signing**, **minimalist Idle Champion Display** showing only the `#1` champion, 1080×1350 PNG Combat Card export, CSV Ops export, native **Gamepad API**, pooled WebGL materials, and clean `pagehide`/`beforeunload` audio & GPU disposal.
 
 ---
 
