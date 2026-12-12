@@ -10,14 +10,15 @@ export type ModelKey =
   | 'drone'
   | 'boss';
 
+const MODEL_VER = 'v30';
 const MODEL_PATHS: Record<ModelKey, string> = {
-  vortex: './models/vortex9.glb',
-  operator: './models/operator.glb',
-  pulse12: './models/pulse12.glb',
-  striker: './models/striker.glb',
-  heavy: './models/heavy.glb',
-  drone: './models/drone.glb',
-  boss: './models/boss.glb',
+  vortex: `./models/vortex9.glb?${MODEL_VER}`,
+  operator: `./models/operator.glb?${MODEL_VER}`,
+  pulse12: `./models/pulse12.glb?${MODEL_VER}`,
+  striker: `./models/striker.glb?${MODEL_VER}`,
+  heavy: `./models/heavy.glb?${MODEL_VER}`,
+  drone: `./models/drone.glb?${MODEL_VER}`,
+  boss: `./models/boss.glb?${MODEL_VER}`,
 };
 
 const cache = new Map<ModelKey, Group>();

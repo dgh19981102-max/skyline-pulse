@@ -311,10 +311,10 @@ export class WeaponViewModel {
     const reloadDip = reloadProgress !== null ? Math.sin(reloadProgress * Math.PI) : 0;
     const inspPhase = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.25) * Math.PI) : 0;
 
-    // Base hip vs ADS positions (ADS centers directly through the 3D octagonal holo sight!)
-    const baseX = 0.27 * (1 - this.adsBlend) - inspPhase * 0.14;
-    const baseY = -0.23 * (1 - this.adsBlend) + -0.135 * this.adsBlend + inspPhase * 0.06;
-    const baseZ = -0.47 * (1 - this.adsBlend) + -0.32 * this.adsBlend;
+    // Base hip vs ADS positions (showcases tactical gloved hands, wrist-pad, rear OLED ammo screen & 3D holo sight!)
+    const baseX = 0.245 * (1 - this.adsBlend) - inspPhase * 0.14;
+    const baseY = -0.215 * (1 - this.adsBlend) + -0.135 * this.adsBlend + inspPhase * 0.06;
+    const baseZ = -0.53 * (1 - this.adsBlend) + -0.34 * this.adsBlend;
 
     this.root.position.set(
       baseX + this.swayX + bobX,
