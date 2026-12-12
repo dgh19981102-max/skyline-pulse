@@ -307,6 +307,7 @@ export function makeWeaponLiveryTexture(code: string, tag: string, accentHex: st
 
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
+  tex.flipY = false;
   return tex;
 }
 
